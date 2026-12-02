@@ -30,6 +30,11 @@ function extractConst(startText, endText) {
   eval(html.slice(a, b).replace('const SHIFT_TYPES', 'global.SHIFT_TYPES').replace('const SHIFT_OTHER', 'global.SHIFT_OTHER'));
 }
 eval(extractConst('const MR_GROUPS = {', '\n};').replace('const MR_GROUPS', 'global.MR_GROUPS'));
+{
+  const a = html.indexOf('const MR_SHIFT_STARTS'), b = html.indexOf('\n', html.indexOf('const MR_LATE_CONT'));
+  eval(html.slice(a, b).replace('const MR_SHIFT_STARTS', 'global.MR_SHIFT_STARTS').replace('const MR_LATE_MIN', 'global.MR_LATE_MIN').replace('const MR_LATE_CONT', 'global.MR_LATE_CONT'));
+}
+
 
 eval(extractFunctions([
   'srLeaveOn', 'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex', 'getPeriodForDate', 'fmtPeriod',
@@ -37,7 +42,7 @@ eval(extractFunctions([
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice',
   'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', '$fmt', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrLateness', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
   'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
 ]));
 global.ASO_LOGO = 'data:image/png;base64,';
@@ -196,12 +201,14 @@ global.PAY_CONFIG = { ...PAY_CONFIG, otByLocation: true };
 
 console.log('\nOn paper:\n');
 const htmlOut = mrReportHtml(D, { showPay: true, appendix: true }, { generatedAt: '12/02/2026, 11:45 AM', generatedBy: 'Admin', rangeText: '09/27/2026 – 10/24/2026' });
-check('six pages: summary, hours, rule check, locations and fatigue, issues, each person', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
+check('seven pages: summary, hours, rule check, locations and fatigue, lateness, issues, each person', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 7);
 check('no "undefined" or "NaN" anywhere in the report', !/undefined|NaN/.test(htmlOut));
 check('the group, the dates and the rule are printed', htmlOut.includes('DSP staff — houses') && htmlOut.includes('09/27/2026 – 10/24/2026') && htmlOut.includes(otRuleText()));
 check('overtime pay is shown when asked', htmlOut.includes('Overtime pay'));
 const noPay = mrReportHtml(D, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
-check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 5);
+check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
+const noLate = mrReportHtml(D, { showPay: false, appendix: false, late: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
+check('no lateness page when that box is off', !noLate.includes('Lateness by house') && (noLate.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 5);
 {
   const evil = S('S10', '<b>x', 'y', 'DSP', 'Office');
   global.SHIFTS = SHIFTS.concat([sh('S10', '2026-10-13', 'Office', '09:00', '13:00')]);
@@ -216,6 +223,44 @@ check('no pay amounts and no last page when those boxes are off', !noPay.include
   const out = mrReportHtml(L, { showPay: false, appendix: true }, { generatedAt: '', generatedBy: '', rangeText: '' });
   check('13 pay periods: the tables show totals only (no per-period columns) and nothing is undefined', !out.includes('<th class="sr-num">10/11 – 10/24/2026</th>') && out.includes('the CSV has every period') && !/undefined|NaN/.test(out));
   check('13 pay periods: the 2-period hours plus the one later shift (10/25, 8 hrs)', near(L.totals.hours, D.totals.hours + 8));
+}
+
+
+console.log('\nLateness (6 AM / 2 PM / 10 PM, 15 minutes or more):\n');
+check('6:10 AM is not late (under 15 minutes)', mrLateBy('06:10').minutes === 10);
+check('2:15 PM is late by 15 minutes', mrLateBy('14:15').sched === 840 && mrLateBy('14:15').minutes === 15);
+check('11:00 PM is 1 hour after 10 PM', mrLateBy('23:00').sched === 1320 && mrLateBy('23:00').minutes === 60);
+check('12:30 AM belongs to 10 PM the day before (2 h 30 min)', mrLateBy('00:30').dayBefore === true && mrLateBy('00:30').minutes === 150);
+check('7:00 PM is 5 hours after 2 PM', mrLateBy('19:00').sched === 840 && mrLateBy('19:00').minutes === 300);
+check('6:00 AM exactly is on time', mrLateBy('06:00').minutes === 0);
+check('durations read plainly', mrDur(25) === '25 min' && mrDur(150) === '2 h 30 min' && mrDur(60) === '1 h 00 min');
+{
+  const keep = global.SHIFTS;
+  global.STAFF = STAFF.concat([S('L1', 'Lea', 'Late', 'DSP', 'Atima House'), S('L2', 'Ola', 'Office', 'Administrator', 'Office')]);
+  global.SHIFTS = [
+    sh('L1', '2026-10-12', 'Atima House', '06:20', '14:00'),   // 20 min late
+    sh('L1', '2026-10-13', 'Atima House', '06:10', '14:00'),   // 10 min: not late
+    sh('L1', '2026-10-14', 'Atima House', '14:15', '22:00'),   // 15 min: late
+    sh('L1', '2026-10-15', 'Atima House', '23:00', '07:00'),   // 1 h late
+    sh('L1', '2026-10-16', 'Atima House', '06:00', '14:00'),   // on time …
+    sh('L1', '2026-10-16', 'Usene House', '14:20', '22:00'),   // … carries straight on (20 min after): not counted
+    sh('L1', '2026-10-17', 'Usene House', '07:00', '15:00', { shiftStatus: 'rejected' }), // rejected: not counted
+    sh('L1', '2026-10-18', 'Usene House', '07:30', '15:00'),   // 1 h 30 min late, at another house
+    sh('L2', '2026-10-13', 'Office', '09:30', '17:00')         // Office: not checked
+  ];
+  const R = mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames);
+  const L = R.late;
+  check('four late starts are found (20 min, 15 min, 1 h, 1 h 30 min)', L.total === 4 && L.items.map(x => x.minutes).sort((a, b) => a - b).join() === '15,20,60,90');
+  check('total time late = 3 h 05 min', L.minutes === 185 && mrDur(L.minutes) === '3 h 05 min');
+  check('by house: Atima House 3, Usene House 1', L.byHouse.find(b => b.house === 'Atima House').count === 3 && L.byHouse.find(b => b.house === 'Usene House').count === 1);
+  check('by person: Lea Late, 4 late starts, latest 1 h 30 min', L.byPerson.length === 1 && L.byPerson[0].count === 4 && L.byPerson[0].worst === 90);
+  check('each day lists the name, the start it should have been and the start recorded', L.items.some(x => x.date === '2026-10-15' && x.name === 'Lea Late' && x.sched === 1320 && x.start === '23:00'));
+  check('the period columns count late starts (all in the second period)', R.periods[0].late === 0 && R.periods[1].late === 4);
+  check('a finding names the repeat person', R.findings.some(f => f.title === 'Lateness' && f.text.includes('Lea Late (4)')));
+  check('an attendance review is suggested for 3 or more late starts', R.actions.some(a => a.type === 'HR and policy' && a.action.includes('Lea Late (4 late starts)')));
+  const out = mrReportHtml(R, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
+  check('the lateness page lists each house by day with the names', out.includes('Atima House — late starts by day') && out.includes('Usene House — late starts by day') && out.includes('Lea Late'));
+  global.SHIFTS = keep; global.STAFF = STAFF.filter(s => s.id !== 'L1' && s.id !== 'L2');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

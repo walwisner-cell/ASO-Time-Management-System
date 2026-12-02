@@ -26,14 +26,25 @@ Since v127, a person's group is decided by the home location they had on the rep
 
 ## What is in it
 
-The report has six pages. They print on letter paper in landscape.
+The report has seven pages. They print on letter paper in landscape.
 
 1. **Summary.** Who is included, the totals (staff, shifts, hours, overtime), "What management needs to know" in plain sentences, and one line per pay period, with the payroll status of each period.
 2. **Hours and overtime.** Hours and overtime at each location, period by period, and who was paid overtime.
 3. **Overtime rule check.** The rule the system uses now, and what federal and Pennsylvania law allow. It also shows how many hours were worked above 40 in a workweek but not paid as overtime, what overtime would be if every location counted, and an estimate under the "8 and 80" method.
 4. **Locations and fatigue.** Staff who worked at other locations, shifts of 16 hours or more, shifts longer than 16 hours, days with more than 24 hours on duty, 7 or more days in a row, and workweeks of 60 hours or more.
-5. **Issues and actions.** Problems found in the records, with what to do about each and what kind of fix it is. Then a list of recommended actions, with who decides and by when.
-6. **Each person.** Each person's totals. You can turn this page off.
+5. **Lateness by house.** Late starts for each house and pay period, the people who were late (marked when it happened 3 times or more), and, for each house, a day-by-day list of names. Each entry shows when the shift should have started, when it did start, and how late it was. See "Lateness" below.
+6. **Issues and actions.** Problems found in the records, with what to do about each and what kind of fix it is. Then a list of recommended actions, with who decides and by when.
+7. **Each person.** Each person's totals. You can turn this page off.
+
+## Lateness
+
+House shifts start every 8 hours: 6:00 AM, 2:00 PM and 10:00 PM. A shift that starts **15 minutes or more** after the start it belongs to counts as a late start, however late it is. That includes hours late.
+
+- The start it belongs to is the most recent 6 AM, 2 PM or 10 PM at or before the time written on the sheet. A 6:20 AM start is 20 minutes late, an 11:00 PM start is 1 hour late, and a 12:30 AM start is 2 hours 30 minutes late (the 10 PM shift the day before).
+- **Not counted:** Office shifts (normal office hours), rejected shifts, and a shift that carries straight on from the same person's previous shift (within 30 minutes, for example the second half of a double).
+- **Shifts that don't follow the 6/2/10 pattern show as late.** A 7 PM to 7 AM shift is 5 hours after 2 PM, so it is listed as 5 hours late, every time. The Shift column shows "Other" for these, so they are easy to pick out. If some houses run planned 12-hour or partial shifts, tell me and I can leave those out.
+- The times are the ones on the signed time log sheets. If a sheet shows the planned start instead of the real arrival, the lateness can't be seen. Before any discipline, check the times against the ADP punches (ADP Timecard Match, Late Relief tab) and ASO's attendance policy. How many late starts lead to a warning is a management decision.
+- You can switch this page off with "Lateness by house". The CSV has every late start, with the house, date, name, the start it should have been, the start recorded, and the minutes late.
 
 ## Where the numbers come from
 
@@ -69,4 +80,4 @@ When the report covers more than six pay periods, the tables show totals only, s
 
 ## Tests
 
-`node test-management-report.js` runs 63 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, and that the printed pages show no blank values.
+`node test-management-report.js` runs 80 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.
