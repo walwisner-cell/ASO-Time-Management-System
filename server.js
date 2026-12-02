@@ -403,7 +403,10 @@ function createSchema() {
   // separate biweekly payroll program for another group under the same
   // company — entered manually per period so it still lands in the same
   // final payroll run as everyone else).
-  ['pay_type TEXT DEFAULT \'hourly\'', 'salary_amount REAL DEFAULT 0'].forEach(colDef => {
+  // v127 — extra_data keeps the staff fields that have no column of their own:
+  // the W-4 details and the dated history of home location and pay rate
+  // (STAFF_EXTRA_KEYS). Before v127 these were dropped on every save.
+  ['pay_type TEXT DEFAULT \'hourly\'', 'salary_amount REAL DEFAULT 0', 'extra_data TEXT DEFAULT \'{}\''].forEach(colDef => {
     try { db.run(`ALTER TABLE staff ADD COLUMN ${colDef}`); } catch (e) { /* already exists */ }
   });
   // One row per external-payroll staff member per pay period — the actual
@@ -557,7 +560,8 @@ function loadDB() {
   const STAFF = all('SELECT * FROM staff').map(r => ({
     id: r.id, first: r.first, last: r.last, title: r.title,
     type: r.type, loc: r.loc, rate: r.rate, start: r.start, status: r.status,
-    ptoBalance: r.pto_balance || 0, payType: r.pay_type || 'hourly', salaryAmount: r.salary_amount || 0
+    ptoBalance: r.pto_balance || 0, payType: r.pay_type || 'hourly', salaryAmount: r.salary_amount || 0,
+    ...staffExtraFrom(r.extra_data)
   }));
   const EXTERNAL_PAYROLL_ENTRIES = all('SELECT * FROM external_payroll_entries').map(r => ({
     id: r.id, staffId: r.staff_id, periodStart: r.period_start, hours: r.hours || 0,
@@ -666,8 +670,8 @@ function saveDB(data) {
   for (const s of (STAFF || [])) {
     const ptoBalance = existingPtoBalances[s.id] !== undefined ? existingPtoBalances[s.id] : (s.ptoBalance || 0);
     const payType = ['hourly','salary','external'].includes(s.payType) ? s.payType : 'hourly';
-    run('INSERT INTO staff (id,first,last,title,type,loc,rate,start,status,pto_balance,pay_type,salary_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        [s.id, s.first, s.last, s.title||'DSP', s.type||'Full-Time', s.loc||'', s.rate, s.start, s.status||'Active', ptoBalance, payType, s.salaryAmount||0]);
+    run('INSERT INTO staff (id,first,last,title,type,loc,rate,start,status,pto_balance,pay_type,salary_amount,extra_data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [s.id, s.first, s.last, s.title||'DSP', s.type||'Full-Time', s.loc||'', s.rate, s.start, s.status||'Active', ptoBalance, payType, s.salaryAmount||0, staffExtraTo(s)]);
   }
 
   // SHIFTS
@@ -818,11 +822,12 @@ function scopeDataForEntryUser(full, user) {
   const pc = full.PAY_CONFIG || {};
   return {
     PAY_CONFIG: { anchorDate: pc.anchorDate, periodDays: pc.periodDays, otThreshold: pc.otThreshold,
-                  mealBreakThresholdHours: pc.mealBreakThresholdHours, otByLocation: pc.otByLocation, defaultDeductions: [] },
+                  mealBreakThresholdHours: pc.mealBreakThresholdHours, otByLocation: pc.otByLocation,
+                  officeBreakMin: pc.officeBreakMin, defaultDeductions: [] },
     USERS: [],
     LOCATIONS: full.LOCATIONS.filter(l => locNames.has(l.name))
       .map(l => ({ id: l.id, name: l.name, rate: 0, mult: 1, notes: '', rateHistory: [], maxStaff: 0 })),
-    STAFF: myStaff.map(s => ({ ...s, rate: 0, salaryAmount: 0, ptoBalance: 0 })),
+    STAFF: myStaff.map(({ rateHistory, filingStatus, w4Step3, w4Step4a, w4Step4b, w4Step4c, ...s }) => ({ ...s, rate: 0, salaryAmount: 0, ptoBalance: 0 })),
     SHIFTS: shifts,
     PENDING_APPROVALS: full.PENDING_APPROVALS.filter(p => ids.has(p.staffId)),
     APPROVED_EXCEPTIONS: full.APPROVED_EXCEPTIONS.filter(a => ids.has(a.staffId)),
@@ -1012,6 +1017,48 @@ function validateLocations(incomingLocations) {
 // and $100,000/period are deliberately generous ceilings (this isn't meant
 // to second-guess a legitimately high rate, just catch a typo or a
 // fabricated value — an extra zero is the realistic failure mode here).
+// v127 — staff fields kept in staff.extra_data. Only these keys are kept, so the
+// column cannot grow with anything else a browser might put on a staff record.
+const STAFF_EXTRA_KEYS = ['filingStatus', 'w4Step3', 'w4Step4a', 'w4Step4b', 'w4Step4c', 'locHistory', 'rateHistory'];
+function staffExtraFrom(json) {
+  let x = {};
+  try { x = JSON.parse(json || '{}') || {}; } catch (e) { x = {}; }
+  const out = {};
+  STAFF_EXTRA_KEYS.forEach(k => { if (x[k] !== undefined) out[k] = x[k]; });
+  return out;
+}
+function staffExtraTo(s) {
+  const out = {};
+  STAFF_EXTRA_KEYS.forEach(k => { if (s[k] !== undefined && s[k] !== null && s[k] !== '') out[k] = s[k]; });
+  return JSON.stringify(out);
+}
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+function validateStaffHistory(s, displayName) {
+  if (s.locHistory !== undefined) {
+    if (!Array.isArray(s.locHistory) || s.locHistory.length > 500) return `${displayName}'s location history is not a valid list`;
+    for (const e of s.locHistory) {
+      if (!e || !ISO_DATE.test(String(e.effectiveFrom || '')) || typeof e.loc !== 'string' || e.loc.length > 200)
+        return `${displayName}'s location history has an entry without a valid location and date`;
+    }
+  }
+  if (s.rateHistory !== undefined) {
+    if (!Array.isArray(s.rateHistory) || s.rateHistory.length > 500) return `${displayName}'s pay rate history is not a valid list`;
+    for (const e of s.rateHistory) {
+      const r = Number(e && e.rate);
+      if (!e || !ISO_DATE.test(String(e.effectiveFrom || '')) || !Number.isFinite(r) || r < 0 || r > 500)
+        return `${displayName}'s pay rate history has an entry without a valid rate (0 to 500) and date`;
+    }
+  }
+  for (const k of ['w4Step3', 'w4Step4a', 'w4Step4b', 'w4Step4c']) {
+    if (s[k] === undefined || s[k] === null || s[k] === '') continue;
+    const v = Number(s[k]);
+    if (!Number.isFinite(v) || v < 0 || v > 10000000) return `${displayName}'s W-4 amounts must be numbers of 0 or more`;
+  }
+  if (s.filingStatus !== undefined && s.filingStatus !== null && s.filingStatus !== '' && !['single', 'mfj', 'hoh'].includes(s.filingStatus))
+    return `${displayName}'s W-4 filing status is not valid`;
+  return null;
+}
+
 function validateStaff(incomingStaff) {
   for (const s of (incomingStaff || [])) {
     const displayName = (s.first && s.last) ? `${s.first} ${s.last}` : 'A staff member';
@@ -1019,6 +1066,8 @@ function validateStaff(incomingStaff) {
     if (!Number.isFinite(rate) || rate < 0 || rate > 500) {
       return `${displayName}'s pay rate must be a number from 0 to 500`;
     }
+    const histErr = validateStaffHistory(s, displayName);
+    if (histErr) return histErr;
     if (s.salaryAmount !== undefined && s.salaryAmount !== null && s.salaryAmount !== 0) {
       const salary = Number(s.salaryAmount);
       if (!Number.isFinite(salary) || salary < 0 || salary > 100000) {

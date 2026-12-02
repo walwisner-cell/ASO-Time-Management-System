@@ -33,7 +33,8 @@ function extractFunctions(names) {
 
 eval(extractFunctions([
   'buildPayrollDetailRows', 'excludeInactiveUnapproved', 'otByLocationOn', 'computeShiftsWithOT',
-  'getLocRate', 'getLocOTMult', 'getLocOTRate', 'getPeriodForDate', 'fmtPeriod'
+  'getLocRate', 'getLocOTMult', 'getLocOTRate', 'getPeriodForDate', 'fmtPeriod',
+  'staffHistoryValue', 'staffLocOn', 'staffRateOn'
 ]));
 
 let passed = 0, failed = 0;

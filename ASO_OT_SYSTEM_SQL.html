@@ -1547,6 +1547,22 @@
   .adp-map-row span { font-size:11px; color:var(--text3); font-family:var(--mono); }
   .adp-map-row select { font-size:12px; padding:7px 10px; border:1px solid var(--border2); color:var(--text); background:var(--surface2); border-radius:8px; max-width:210px; }
 
+  /* MANAGEMENT REPORT (v126) — reuses the Staff Timesheet Report paper styles */
+  .mr-scope { margin-top:10px; font-size:10.5px; color:#16283c; }
+  .mr-find { margin:4px 0 0 18px; padding:0; font-size:10.5px; color:#16283c; }
+  .mr-find li { padding:2px 0; break-inside:avoid; }
+  .mr-list { margin:4px 0 0 16px; padding:0; font-size:10.5px; color:#16283c; }
+  .mr-list li { padding:2px 0; break-inside:avoid; }
+  .mr-p { font-size:10.5px; color:#16283c; margin:6px 0 0; line-height:1.45; }
+  .mr-note { margin-top:8px; padding:7px 10px; background:#eef3f9; border-radius:5px; font-size:10px; color:#16283c; line-height:1.45; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .mr-bar { display:inline-block; width:70px; height:8px; background:#e3e9f1; border-radius:2px; vertical-align:middle; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .mr-bar i { display:block; height:8px; background:#0b5fa8; border-radius:2px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .sr-sheet .mr-ok { color:#14704a; font-weight:700; }
+  .sr-sheet .mr-bad { color:#aa2d28; font-weight:700; }
+  #mr-output { overflow-x:auto; padding-bottom:8px; }
+  .sr-sheet.mr-sheet { width:11in; padding:0.4in; page:mrpage; }
+  @page mrpage { size:letter landscape; margin:0.4in; }
+
   @page srpage { size:letter portrait; margin:0.5in; }
   @media print {
     body.adp-printing .page { display:none !important; }
@@ -1564,6 +1580,16 @@
     body.adp-printing .sr-h { break-after:avoid; page-break-after:avoid; }
     body.sr-printing .page { display:none !important; }
     body.sr-printing #page-staffreport { display:block !important; animation:none !important; }
+    body.mr-printing .page { display:none !important; }
+    body.mr-printing #page-mgmtreport { display:block !important; animation:none !important; }
+    body.mr-printing .sr-noprint { display:none !important; }
+    body.mr-printing #mr-output { overflow:visible !important; padding:0 !important; }
+    body.mr-printing .sr-sheet { width:auto !important; margin:0 !important; padding:0 !important; box-shadow:none !important; border-radius:0 !important; break-after:page; page-break-after:always; }
+    body.mr-printing .sr-sheet:last-child { break-after:auto; page-break-after:auto; }
+    body.mr-printing .sr-sheet .sr-table th { color:#fff !important; }
+    body.mr-printing .sr-sheet .sr-table tr.sr-tot td { color:#fff !important; }
+    body.mr-printing .sr-sheet .sr-table thead { display:table-header-group; }
+    body.mr-printing .sr-sheet .sr-table tr { break-inside:avoid; page-break-inside:avoid; }
     body.sr-printing .sr-noprint { display:none !important; }
     body.sr-printing #sr-output { overflow:visible !important; padding:0 !important; }
     body.sr-printing .sr-sheet { width:auto !important; margin:0 !important; padding:0 !important; box-shadow:none !important; border-radius:0 !important; break-after:page; page-break-after:always; }
@@ -1894,6 +1920,7 @@
       <div class="nav-item" data-page="payroll" onclick="nav('payroll',this)"><span class="nav-icon">🧾</span>Payroll &amp; Taxes <span class="nav-pulse-badge">●</span></div>
       <div class="nav-section">Reports</div>
       <div class="nav-item" data-page="staffreport" onclick="nav('staffreport',this)"><span class="nav-icon">🧑‍💼</span>Staff Timesheet Report</div>
+      <div class="nav-item" data-page="mgmtreport" onclick="nav('mgmtreport',this)"><span class="nav-icon">📈</span>Management Report</div>
       <div class="nav-item" data-page="reportbuilder" onclick="nav('reportbuilder',this)"><span class="nav-icon">🗂️</span>Report Builder</div>
       <div class="nav-item" data-page="payperiod" onclick="nav('payperiod',this)"><span class="nav-icon">💵</span>Pay Period Report</div>
       <div class="nav-item" data-page="monthly" onclick="nav('monthly',this)"><span class="nav-icon">📅</span>Monthly Report</div>
@@ -2354,6 +2381,51 @@
         </div>
         <div id="sr-overview" class="sr-noprint"></div>
         <div id="sr-output"></div>
+      </div>
+
+      <div class="page" id="page-mgmtreport">
+        <div class="page-header sr-noprint">
+          <div class="page-header-left">
+            <div class="page-title">Management Report</div>
+            <div class="page-sub">Hours, overtime, the overtime rule check, staff working at other locations, fatigue and data issues over one or more pay periods — for DSP staff at the houses or for Office staff</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="rb-export-btn" onclick="mrExportCSV()">⬇ CSV</button>
+            <button class="rb-print-btn" onclick="mrPrint()" title="Print, or choose Save as PDF in the print window">🖨️ Print / PDF</button>
+          </div>
+        </div>
+        <div class="card sr-noprint" style="margin-bottom:20px">
+          <div class="sr-controls-grid">
+            <div>
+              <label class="sr-lbl" for="mr-group">👥 Staff group</label>
+              <select id="mr-group" onchange="mrGenerate()">
+                <option value="dsp">DSP staff — houses</option>
+                <option value="office">Office staff</option>
+              </select>
+            </div>
+            <div>
+              <label class="sr-lbl" for="mr-last">📅 Last pay period in the report</label>
+              <select id="mr-last" onchange="mrGenerate()" style="border-color:var(--accent);color:var(--accent2);font-family:var(--mono);font-weight:600"></select>
+            </div>
+            <div>
+              <label class="sr-lbl" for="mr-count">🗓️ How many pay periods</label>
+              <select id="mr-count" onchange="mrGenerate()">
+                <option value="1">1 pay period</option>
+                <option value="2">2 pay periods</option>
+                <option value="3">3 pay periods</option>
+                <option value="4" selected>4 pay periods</option>
+                <option value="6">6 pay periods</option>
+                <option value="13">13 pay periods (about 6 months)</option>
+                <option value="26">26 pay periods (about a year)</option>
+              </select>
+            </div>
+          </div>
+          <div class="sr-opts">
+            <label id="mr-opt-pay-wrap"><input type="checkbox" id="mr-opt-pay" onchange="mrGenerate()"> Include overtime pay amounts</label>
+            <label><input type="checkbox" id="mr-opt-appendix" checked onchange="mrGenerate()"> Add each person's totals (last page)</label>
+          </div>
+        </div>
+        <div id="mr-output"></div>
       </div>
 
       <!-- TIMESHEET -->
@@ -3955,6 +4027,9 @@
         <select id="staff-edit-loc" style="width:100%"></select>
       </div>
       <div class="form-field"><label>Pay Rate ($/hr)</label><input type="number" id="staff-edit-rate" step="0.25" min="0" max="500" style="width:100%"></div>
+      <div class="form-field" style="grid-column:1/-1"><label>A new Primary Location or Pay Rate takes effect from</label><input type="date" id="staff-edit-effective" style="width:100%;max-width:220px">
+        <div id="staff-edit-effective-note" style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.5"></div>
+        <div id="staff-edit-history" style="font-size:11px;color:var(--text2);margin-top:6px;line-height:1.6"></div></div>
       <div class="form-field"><label>Start Date</label><input type="date" id="staff-edit-start" style="width:100%"></div>
       <div class="form-field"><label>Status</label>
         <select id="staff-edit-status" style="width:100%">
@@ -4385,7 +4460,7 @@ window.addEventListener('focus', refreshPermissions);
 // their existing access is completely unaffected by this system existing.
 const PAGE_REQUIRED_PERMISSION = {
   dashboard: 'dashboard_view', timesheet: 'shifts_view', approvals: 'approvals_view',
-  reportbuilder: 'reports_view', staffreport: 'reports_view', adpmatch: 'shifts_edit', payperiod: 'reports_view', payroll: 'payroll_view',
+  reportbuilder: 'reports_view', staffreport: 'reports_view', mgmtreport: 'reports_view', adpmatch: 'shifts_edit', payperiod: 'reports_view', payroll: 'payroll_view',
   monthly: 'reports_view', leaderboard: 'reports_view', payconfig: 'payroll_run',
   taxbenefits: 'taxes_manage', staff: 'staff_view', locations: 'locations_view',
   passwords: 'users_view', datamanager: 'data_export', audittrail: 'audit_view',
@@ -4457,6 +4532,7 @@ const PAGE_ROLES = {
   approvals:     ['admin','supervisor'],
   reportbuilder: ['admin','supervisor','viewer'],
   staffreport:   ['admin','supervisor','viewer'],
+  mgmtreport:    ['admin','supervisor','viewer'],
   adpmatch:      ['admin','supervisor'],
   payperiod:     ['admin','supervisor','viewer'],
   payroll:       ['admin'],
@@ -5042,12 +5118,87 @@ function otRuleText(short) {
   if (short) return one ? `after ${PAY_CONFIG.otThreshold} hrs at home location` : `after ${PAY_CONFIG.otThreshold} hrs / ${PAY_CONFIG.periodDays} days`;
   return `${PAY_CONFIG.otThreshold} hrs per ${PAY_CONFIG.periodDays}-day period${one ? ' at the assigned location first, then any location' : ', all locations combined'}`;
 }
+// v127 — dated history of a staff member's home location and pay rate.
+// st.locHistory  = [{ loc,  effectiveFrom: 'YYYY-MM-DD' }, ...]
+// st.rateHistory = [{ rate, effectiveFrom: 'YYYY-MM-DD' }, ...]
+// A change applies from its effective date forward. Every date before it
+// keeps the value that was in place then, so reports for past pay periods
+// do not change when someone moves house or gets a new rate. A staff member
+// with no history has their current value on every date (as before v127).
+function staffHistoryValue(list, key, date, current) {
+  if (!date || !Array.isArray(list) || !list.length) return current;
+  let best = null, first = null;
+  for (const e of list) {
+    if (!e || !e.effectiveFrom) continue;
+    if (e.effectiveFrom <= date && (!best || e.effectiveFrom >= best.effectiveFrom)) best = e;
+    if (!first || e.effectiveFrom < first.effectiveFrom) first = e;
+  }
+  if (best) return best[key];
+  return first ? first[key] : current;   // a date before the first entry: the earliest value known
+}
+function staffLocOn(st, date) { return st ? (staffHistoryValue(st.locHistory, 'loc', date, st.loc) || '') : ''; }
+function staffRateOn(st, date) { return st ? (Number(staffHistoryValue(st.rateHistory, 'rate', date, st.rate)) || 0) : 0; }
+// The history after a change: the old value is kept from the start, the new
+// value from `eff`. A second change on the same date replaces the first, and
+// an entry that repeats the value before it is dropped (so undoing a change
+// on the same date leaves no trace in the history, only in the audit log).
+function staffHistoryWith(list, key, oldVal, newVal, eff) {
+  let hist = Array.isArray(list) && list.length ? list.map(e => ({ ...e })) : [{ [key]: oldVal, effectiveFrom: '2000-01-01' }];
+  hist = hist.filter(e => e.effectiveFrom !== eff);
+  hist.push({ [key]: newVal, effectiveFrom: eff });
+  hist.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  return hist.filter((e, i) => i === 0 || e[key] !== hist[i - 1][key]);
+}
+function staffIsoLocal(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+// Last day of the newest pay period confirmed for payroll ('' if none).
+function lastConfirmedPeriodEnd() {
+  let last = '';
+  (PAYROLL_RECORDS || []).forEach(r => {
+    if (!r || !r.confirmed || !r.periodStart) return;
+    const e = staffIsoLocal(periodBoundsByIndex(periodIndexForDate(r.periodStart)).end);
+    if (e > last) last = e;
+  });
+  return last;
+}
+function staffDayAfter(iso) { const [y, m, d] = iso.split('-').map(Number); return staffIsoLocal(new Date(y, m - 1, d + 1)); }
+// Why a location or pay rate change cannot take effect on `eff` ('' = it can).
+function staffChangeDateProblem(st, eff, locChanged, rateChanged) {
+  if (!eff) return 'Choose the date the new location or pay rate takes effect from.';
+  if (eff > todayLocalISO()) return 'A location or pay rate change cannot take effect on a future date. Make the change on or after that day.';
+  const locked = lastConfirmedPeriodEnd();
+  if (locked && eff <= locked) return `A location or pay rate change must take effect after ${formatDateDisplay(locked)}: pay periods up to that date are confirmed for payroll and can't change. Choose ${formatDateDisplay(staffDayAfter(locked))} or later.`;
+  const lists = [];
+  if (locChanged) lists.push(st.locHistory || []);
+  if (rateChanged) lists.push(st.rateHistory || []);
+  let latest = '';
+  lists.forEach(l => l.forEach(e => { if (e && e.effectiveFrom > latest) latest = e.effectiveFrom; }));
+  if (latest && eff < latest) return `${st.first} ${st.last} already has a change taking effect ${formatDateDisplay(latest)}. A new change must take effect on or after that date.`;
+  return '';
+}
+// The date a new change takes effect by default: the first day of the current
+// pay period, or the day after the last confirmed period if that is later.
+function staffDefaultEffective() {
+  let d = getPeriodForDate(todayLocalISO()).key;
+  const locked = lastConfirmedPeriodEnd();
+  if (locked && d <= locked) d = staffDayAfter(locked);
+  return d > todayLocalISO() ? todayLocalISO() : d;
+}
+function staffHistoryText(st) {
+  const parts = [];
+  const show = (list, key, fmt) => (list || []).slice().sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))
+    .forEach((e, i) => parts.push(`${i === 0 ? 'Start' : formatDateDisplay(e.effectiveFrom)}: ${fmt(e[key])}`));
+  if ((st.locHistory || []).length > 1) { parts.push('<b>Home location history</b>'); show(st.locHistory, 'loc', v => esc(v)); }
+  if ((st.rateHistory || []).length > 1 && srCanSeePay()) { parts.push('<b>Pay rate history</b>'); show(st.rateHistory, 'rate', v => $fmt(v) + '/hr'); }
+  return parts.join('<br>');
+}
+
 // Pay rate for one shift. At the staff member's assigned (home) house: their
 // own rate from the Staff Register (the house rate if they have none). At any
 // other house: that house's rate (their own rate if the house has none).
 function shiftPayRate(staffMember, location, date) {
-  const own = (staffMember && staffMember.rate > 0) ? staffMember.rate : null;
-  const home = staffMember && staffMember.loc;
+  const ownRate = staffRateOn(staffMember, date);   // v127 — rate in place on that date
+  const own = (staffMember && ownRate > 0) ? ownRate : null;
+  const home = staffLocOn(staffMember, date);
   if (home && location && location !== home) {
     const houseRate = getLocRate(location, date);
     if (houseRate > 0) return houseRate;
@@ -5082,7 +5233,7 @@ function computeShiftsWithOT() {
     if (!countedHrs[staffPeriodKey]) countedHrs[staffPeriodKey] = 0;
     if (!combinedHrs[staffPeriodKey]) combinedHrs[staffPeriodKey] = 0;
     const staffMember = STAFF.find(x => x.id === sh.staff);
-    const home = staffMember && staffMember.loc;
+    const home = staffMember ? staffLocOn(staffMember, sh.date) : '';   // v127 — home location on the shift's date
     const counts = !homeFirst || !home || sh.location === home;
 
     // A rejected shift stays fully visible (the whole point is the employee
@@ -5285,6 +5436,7 @@ function nav(page, el) {
     audittrail: renderAuditTrail,
     reportbuilder: renderReportBuilder,
     staffreport: renderStaffReportPage,
+    mgmtreport: renderMgmtReportPage,
     adpmatch: renderAdpPage,
     roles: renderRolesPage,
     clocklocations: renderClockLocationsPage
@@ -8291,7 +8443,7 @@ function buildPayrollDetailRows(label, periodStart) {
       : null;
     const isBlocked = s.status === 'Inactive' && (!inactiveFlag || inactiveFlag.status !== 'approved');
     groups[key] = {
-      staffId: s.id, name: `${s.last}, ${s.first}`, location: s.loc || '\u2014',
+      staffId: s.id, name: `${s.last}, ${s.first}`, location: staffLocOn(s, periodStart) || '\u2014',
       rate: null, wk1Reg:0, wk2Reg:0, wk1OT:0, wk2OT:0,
       regPay: isBlocked ? 0 : (s.salaryAmount || 0), otPay: 0, shifts: 0, payType: 'salary',
       inactiveNeedsReview: isBlocked
@@ -8314,7 +8466,7 @@ function buildPayrollDetailRows(label, periodStart) {
       : null;
     const isBlocked = s.status === 'Inactive' && (!inactiveFlag || inactiveFlag.status !== 'approved');
     groups[key] = {
-      staffId: s.id, name: `${s.last}, ${s.first}`, location: s.loc || '\u2014',
+      staffId: s.id, name: `${s.last}, ${s.first}`, location: staffLocOn(s, periodStart) || '\u2014',
       rate: null, wk1Reg: (entry && !isBlocked) ? entry.hours : 0, wk2Reg: 0, wk1OT:0, wk2OT:0,
       regPay: (entry && !isBlocked) ? entry.amount : 0, otPay: 0, shifts: 0, payType: 'external',
       needsEntry: !entry, inactiveNeedsReview: isBlocked
@@ -9491,6 +9643,17 @@ function openEditStaffModal(id) {
     `<option value="${l.name}"${l.name === s.loc ? ' selected' : ''}>${l.name}</option>`
   ).join('');
 
+  // v127 — the date a location or pay rate change takes effect
+  const effEl = document.getElementById('staff-edit-effective');
+  effEl.value = staffDefaultEffective();
+  effEl.max = todayLocalISO();
+  const locked = lastConfirmedPeriodEnd();
+  if (locked) effEl.min = staffDayAfter(locked); else effEl.removeAttribute('min');
+  document.getElementById('staff-edit-effective-note').textContent =
+    'Only used if you change Primary Location or Pay Rate. Shifts before this date keep the old location and rate, so earlier reports do not change.' +
+    (locked ? ` Pay periods up to ${formatDateDisplay(locked)} are confirmed for payroll and can't change.` : '');
+  document.getElementById('staff-edit-history').innerHTML = staffHistoryText(s);
+
   // Set type dropdown
   const typeEl = document.getElementById('staff-edit-type');
   Array.from(typeEl.options).forEach(opt => { opt.selected = (opt.value === s.type); });
@@ -9525,14 +9688,29 @@ function saveEditStaff() {
   const newSalary = parseFloat(document.getElementById('staff-edit-salary').value) || 0;
   if (newSalary < 0 || newSalary > 100000) { showToast('Salary amount must be 0 to 100,000', 'danger'); return; }
 
+  // v127 — a new home location or pay rate takes effect from a date; earlier
+  // dates keep the old value. Checked before anything on the record changes.
+  const newLoc = document.getElementById('staff-edit-loc').value;
+  const rateVal = Number.isFinite(newRate) ? newRate : s.rate;
+  const locChanged = newLoc !== (s.loc || ''), rateChanged = Number(rateVal) !== Number(s.rate);
+  let effFrom = '';
+  if (locChanged || rateChanged) {
+    effFrom = document.getElementById('staff-edit-effective').value;
+    const problem = staffChangeDateProblem(s, effFrom, locChanged, rateChanged);
+    if (problem) { showToast(problem, 'danger'); return; }
+    if (locChanged) s.locHistory = staffHistoryWith(s.locHistory, 'loc', s.loc || '', newLoc, effFrom);
+    if (rateChanged) s.rateHistory = staffHistoryWith(s.rateHistory, 'rate', Number(s.rate) || 0, rateVal, effFrom);
+  }
+  const oldRate = s.rate;
+
   s.first  = first;
   s.last   = last;
   const oldLoc = s.loc;
   const oldStatus = s.status;
   s.title  = document.getElementById('staff-edit-title').value.trim();
   s.type   = document.getElementById('staff-edit-type').value;
-  s.loc    = document.getElementById('staff-edit-loc').value;
-  s.rate   = Number.isFinite(newRate) ? newRate : s.rate;
+  s.loc    = newLoc;
+  s.rate   = rateVal;
   s.start  = document.getElementById('staff-edit-start').value || s.start;
   s.status = document.getElementById('staff-edit-status').value;
   s.filingStatus = document.getElementById('staff-edit-filingstatus').value;
@@ -9544,7 +9722,8 @@ function saveEditStaff() {
   s.w4Step4c = parseFloat(document.getElementById('staff-edit-w4step4c').value) || 0;
 
   const changes = [];
-  if (oldLoc !== s.loc) changes.push(`Location: ${oldLoc} → ${s.loc}`);
+  if (oldLoc !== s.loc) changes.push(`Location: ${oldLoc} → ${s.loc} from ${formatDateDisplay(effFrom)}`);
+  if (rateChanged) changes.push(`Pay rate: ${$fmt(oldRate)}/hr → ${$fmt(s.rate)}/hr from ${formatDateDisplay(effFrom)}`);
   if (oldStatus !== s.status) changes.push(`Status: ${oldStatus} → ${s.status}`);
   const logType = (oldStatus === 'Active' && s.status === 'Inactive') ? 'DEACTIVATE_STAFF' : 'EDIT_STAFF';
   auditLog(logType, `Staff updated: ${last}, ${first} (${id})`, changes.length ? changes.join(' · ') : 'Details updated');
@@ -9803,9 +9982,16 @@ function saveEditLocation() {
       if (proceed) {
         outOfSync.forEach(s => {
           const old = s.rate;
+          // v127 — the staff rate changes from the same date as the location rate,
+          // but never inside a period confirmed for payroll or before an existing change.
+          let eff = effectiveFrom > todayLocalISO() ? todayLocalISO() : effectiveFrom;
+          const locked = lastConfirmedPeriodEnd();
+          if (locked && eff <= locked) eff = staffDayAfter(locked);
+          (s.rateHistory || []).forEach(e => { if (e.effectiveFrom > eff) eff = e.effectiveFrom; });
+          s.rateHistory = staffHistoryWith(s.rateHistory, 'rate', Number(old) || 0, newRate, eff);
           s.rate = newRate;
           auditLog('EDIT_STAFF', `Pay rate auto-synced: ${s.last}, ${s.first} (${s.id})`,
-            `Location "${newName}" rate change: ${$fmt(old)}/hr → ${$fmt(newRate)}/hr`);
+            `Location "${newName}" rate change: ${$fmt(old)}/hr → ${$fmt(newRate)}/hr from ${formatDateDisplay(eff)}`);
         });
         showToast(`${newName} updated — ${outOfSync.length} staff rate(s) synced ✅`, 'success');
       } else {
@@ -10955,6 +11141,11 @@ function srCanSeePay() {
 // `onlyHouse` (optional) keeps just the shifts worked at that one house.
 function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
   const payType = st.payType || 'hourly';
+  // v127 — the sheet shows the home location and pay rate in place on the
+  // report's last date; each shift also carries the home location on its own date.
+  const stNow = st;
+  const asOfLoc = staffLocOn(stNow, toISO), asOfRate = staffRateOn(stNow, toISO);
+  if (asOfLoc !== (stNow.loc || '') || asOfRate !== (Number(stNow.rate) || 0)) st = { ...stNow, loc: asOfLoc, rate: asOfRate };
   const mine = allComputed
     .filter(s => s.staff === st.id && (!onlyHouse || s.location === onlyHouse) && s.date >= fromISO && s.date <= toISO)
     .sort((a, b) => a.date.localeCompare(b.date) || String(a.start || '').localeCompare(String(b.start || '')));
@@ -10986,7 +11177,7 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
     }
     return {
       id: s.id, date: s.date, day: srDayName(s.date), weekStart: srWeekStart(s.date),
-      location: s.location || '', start: s.start, end: s.end, type: typeMap.get(s.id) || shiftTypeOf(s.start, s.end),
+      home: staffLocOn(stNow, s.date), location: s.location || '', start: s.start, end: s.end, type: typeMap.get(s.id) || shiftTypeOf(s.start, s.end),
       overnight: !!(s.start && s.end && String(s.end).slice(0, 5) <= String(s.start).slice(0, 5)),
       mealMin, rejected, rejectedReason: s.rejectedReason || '', rejectedBy: s.rejectedBy || '',
       // A rejected shift is listed (so nothing silently disappears) but counts for nothing.
@@ -11029,7 +11220,8 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
   const houseMap = {};
   counted.forEach(r => {
     const k = r.location || '—';
-    if (!houseMap[k]) houseMap[k] = { name: k, shifts: 0, hours: 0, reg: 0, ot: 0, pay: 0, rates: new Set(), dates: new Set(), home: k === st.loc };
+    if (!houseMap[k]) houseMap[k] = { name: k, shifts: 0, hours: 0, reg: 0, ot: 0, pay: 0, rates: new Set(), dates: new Set(), home: false };
+    if (k === r.home) houseMap[k].home = true;
     houseMap[k].dates.add(r.date); houseMap[k].shifts++; houseMap[k].hours += r.hours; houseMap[k].reg += r.reg; houseMap[k].ot += r.ot; houseMap[k].pay += r.pay; houseMap[k].rates.add(r.rate);
   });
   const houses = Object.values(houseMap).sort((a, b) => b.hours - a.hours)
@@ -11046,8 +11238,8 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
     .filter(s => s.staff === st.id && s.shiftStatus !== 'rejected' && s.location !== onlyHouse && s.date >= fromISO && s.date <= toISO)
     .forEach(s => {
       const k = s.location || '—';
-      if (!otherMap[k]) otherMap[k] = { name: k, shifts: 0, hours: 0, reg: 0, ot: 0, pay: 0, dates: new Set(), home: k === st.loc };
-      const h = otherMap[k]; h.dates.add(s.date); h.shifts++; h.hours += s.hours; h.reg += s.regHrs; h.ot += s.otHrs; h.pay += s.shiftPay;
+      if (!otherMap[k]) otherMap[k] = { name: k, shifts: 0, hours: 0, reg: 0, ot: 0, pay: 0, dates: new Set(), home: false };
+      const h = otherMap[k]; if (k === staffLocOn(stNow, s.date)) h.home = true; h.dates.add(s.date); h.shifts++; h.hours += s.hours; h.reg += s.regHrs; h.ot += s.otHrs; h.pay += s.shiftPay;
     });
   const otherHoursTotal = Object.values(otherMap).reduce((a, h) => a + h.hours, 0);
   const allDates = new Set(counted.map(r => r.date));
@@ -11116,6 +11308,12 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
   if (st.status !== 'Active' && totals.hours > 0) notes.push({ level: 'action', text: 'Staff member is marked Inactive but has hours in this range — payroll holds these until approved on the Approvals page.' });
   if (payType === 'salary') notes.push({ level: 'info', text: 'Paid a fixed salary each pay period — pay is not calculated from the hours listed here.' });
   if (payType === 'external') notes.push({ level: 'info', text: 'Paid through the external payroll program — pay is not calculated from the hours listed here.' });
+  // v127 — a home location change inside these dates is stated, because it
+  // decides which shifts count toward overtime.
+  (stNow.locHistory || []).filter(e => e && e.effectiveFrom > fromISO && e.effectiveFrom <= toISO).forEach(e => {
+    const before = staffLocOn(stNow, srAddDays(e.effectiveFrom, -1));
+    if (before !== e.loc) notes.push({ level: 'info', text: `Home location changed from ${before || 'none'} to ${e.loc} on ${fd(e.effectiveFrom)}. Each shift is counted with the home location in place on its date.` });
+  });
   if (!rows.length) notes.push({ level: 'info', text: 'No hours recorded in this date range.' });
 
   // ── At a glance ──
@@ -11270,6 +11468,469 @@ function srRangeStatus(fromISO, toISO) {
 }
 
 // Every pay period worth offering: the last year, plus any older period that has shifts.
+// ══════════════════════════════════════════════════════════
+// MANAGEMENT REPORT (v126)
+// One report for management over one or more pay periods, for one group of
+// staff: DSP staff at the houses, or Office staff. Every hour, regular hour
+// and overtime hour comes from srBuildStaffReport(), which takes them from
+// computeShiftsWithOT() — so this report can never disagree with the Staff
+// Timesheet Report or with payroll. It only reads; it changes no pay.
+// Everything is prefixed `mr`. mrBuildManagementReport() is pure (data in,
+// data out) and is tested in test-management-report.js.
+// ══════════════════════════════════════════════════════════
+const MR_GROUPS = {
+  dsp:    { label: 'DSP staff — houses', short: 'DSP', person: 'DSP', people: 'DSP staff',
+            who: 'Direct Support Professional (DSP) staff whose home location is a house (or Lead Staff). Office staff are not included.' },
+  office: { label: 'Office staff', short: 'Office', person: 'Office staff member', people: 'Office staff',
+            who: 'Staff whose home location is the Office, of any position. Staff based at the houses are not included.' }
+};
+let _mrLast = null;
+
+// Which report a staff member belongs to. Office = home location is the
+// Office (the same test the Staff Timesheet Report uses). DSP = everyone else
+// whose job title is DSP (or blank, which the Staff Register fills as DSP).
+// Anyone else (for example a manager based at a house) is in neither report.
+function mrGroupOf(st) {
+  if (!st) return 'other';
+  if (srIsOffice(st)) return 'office';
+  const t = String(st.title || '').trim();
+  if (!t || /\bdsp\b/i.test(t) || /direct support/i.test(t)) return 'dsp';
+  return 'other';
+}
+function mrH(n) { return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function mrPct(part, whole) { return whole > 0 ? (part / whole * 100).toFixed(1) + '%' : '—'; }
+function mrChange(a, b) { return a > 0 ? Math.round((b / a - 1) * 1000) / 10 : null; }
+function mrName(st) { return `${(st && st.first) || ''} ${(st && st.last) || ''}`.trim() || (st && st.id) || '—'; }
+function mrLocalISO(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+// The pay periods ending with the one that starts on lastStartISO, oldest first.
+function mrPeriodsEnding(lastStartISO, count) {
+  const last = periodIndexForDate(lastStartISO);
+  const out = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const b = periodBoundsByIndex(last - i);
+    const start = mrLocalISO(b.start), end = mrLocalISO(b.end);
+    out.push({ start, end, label: `${srShortDate(start)} – ${srShortDate(end)}/${end.slice(0, 4)}` });
+  }
+  return out;
+}
+
+// What one person's pay period says about the overtime rule. Display only.
+//  over40 = hours above 40 in each full workweek (Sunday–Saturday blocks from the anchor)
+//  gap    = hours above 40 in a workweek that were not paid as overtime
+//  allLoc = overtime if every location counted toward the threshold
+//  e880   = overtime under the 8 and 80 method (over 8 in a day, or over 80 in the 14 days, whichever is more)
+// Workdays are taken as the shift's start date, so e880 is an estimate.
+function mrCompliance(r) {
+  const counted = r.rows.filter(x => !x.rejected);
+  const over40 = r.weeks.filter(w => !w.partial).reduce((a, w) => a + w.over40, 0);
+  const hourly = r.payType === 'hourly';
+  const byDay = {};
+  counted.forEach(x => { byDay[x.date] = (byDay[x.date] || 0) + x.hours; });
+  const daily8 = Object.values(byDay).reduce((a, h) => a + Math.max(0, h - 8), 0);
+  const e880 = Math.max(daily8, Math.max(0, r.totals.hours - 80));
+  return { hourly, over40: hourly ? over40 : 0, gap: hourly ? Math.max(0, over40 - r.totals.ot) : 0,
+           allLoc: hourly ? (r.totals.otCombined || 0) : 0, e880: hourly ? e880 : 0, byDay };
+}
+
+// The whole report, as data. `periods` = [{start, end, label, status?}] oldest first.
+// `locationNames` = the names on the Locations page. Nothing on the page is touched.
+function mrBuildManagementReport(group, periods, allComputed, staffList, locationNames) {
+  const G = MR_GROUPS[group] || MR_GROUPS.dsp;
+  const from = periods[0].start, to = periods[periods.length - 1].end;
+  // v127 — group by the home location each person had on the report's last date.
+  const people = (staffList || []).map(st => { const loc = staffLocOn(st, to); return loc === st.loc ? st : { ...st, loc }; })
+    .filter(st => mrGroupOf(st) === group);
+  const known = new Set((locationNames || []).map(String));
+  const is14 = PAY_CONFIG.periodDays === 14;
+  const homeFirst = otByLocationOn();
+  const threshold = PAY_CONFIG.otThreshold;
+
+  // One staff report per person per pay period (only people with shifts).
+  const P = periods.map(p => ({ ...p, reps: [] }));
+  P.forEach(p => people.forEach(st => {
+    const r = srBuildStaffReport(st, p.start, p.end, allComputed);
+    if (!r.rows.length) return;
+    r._mr = mrCompliance(r);
+    p.reps.push(r);
+  }));
+
+  // ── Pay periods ──
+  const zero = () => ({ staff: 0, shifts: 0, hours: 0, reg: 0, ot: 0, otPay: 0, doubles: 0, long16: 0, awayStaff: 0, awayHours: 0, rejected: 0, over40: 0, gap: 0, allLoc: 0, e880: 0 });
+  const periodRows = P.map(p => {
+    const t = Object.assign({ start: p.start, end: p.end, label: p.label, status: p.status || null }, zero());
+    p.reps.forEach(r => {
+      const T = r.totals, c = r._mr, counted = r.rows.filter(x => !x.rejected);
+      if (T.shifts) t.staff++;
+      t.shifts += T.shifts; t.hours += T.hours; t.reg += T.reg; t.ot += T.ot; t.rejected += T.rejected;
+      if (r.payType === 'hourly') t.otPay += T.otPay;
+      t.doubles += (r.shiftTypes.find(s => s.label === 'Double Shift') || { count: 0 }).count;
+      t.long16 += counted.filter(x => x.hours >= 16).length;
+      const away = counted.filter(x => x.home && x.location !== x.home).reduce((a, x) => a + x.hours, 0);
+      if (away > 0) { t.awayStaff++; t.awayHours += away; }
+      t.over40 += c.over40; t.gap += c.gap; t.allLoc += c.allLoc; t.e880 += c.e880;
+    });
+    return t;
+  });
+  const totals = zero();
+  Object.keys(totals).forEach(k => { totals[k] = periodRows.reduce((a, t) => a + t[k], 0); });
+
+  // ── Each person, all periods together ──
+  const personMap = {};
+  P.forEach((p, pi) => p.reps.forEach(r => {
+    const id = r.staff.id;
+    if (!personMap[id]) personMap[id] = { staff: r.staff, payType: r.payType, per: P.map(() => null), total: 0, reg: 0, ot: 0, otPay: 0, shifts: 0, long16: 0,
+      awayHours: 0, homeHours: 0, over40: 0, gap: 0, gapPeriods: 0, allLoc: 0, e880: 0, weeksOn: 0, rejected: 0, places: new Set() };
+    const a = personMap[id], T = r.totals, c = r._mr, counted = r.rows.filter(x => !x.rejected);
+    a.per[pi] = { total: T.hours, ot: T.ot };
+    a.total += T.hours; a.reg += T.reg; a.ot += T.ot; a.shifts += T.shifts; a.rejected += T.rejected;
+    if (r.payType === 'hourly') a.otPay += T.otPay;
+    a.weeksOn += (calendarDayDiff(p.start, p.end) + 1) / 7;
+    a.long16 += counted.filter(x => x.hours >= 16).length;
+    counted.forEach(x => { a.places.add(x.location || '—'); if (x.home && x.location !== x.home) a.awayHours += x.hours; else a.homeHours += x.hours; });
+    if (c.hourly) { a.over40 += c.over40; a.gap += c.gap; if (c.gap > 0.005) a.gapPeriods++; a.allLoc += c.allLoc; a.e880 += c.e880; }
+  }));
+  const persons = Object.values(personMap).map(a => ({ ...a, places: [...a.places].sort(), avgWeek: a.weeksOn ? a.total / a.weeksOn : 0 }))
+    .sort((a, b) => (a.staff.last || '').localeCompare(b.staff.last || '') || (a.staff.first || '').localeCompare(b.staff.first || ''));
+
+  // ── Locations ──
+  const locMap = {};
+  P.forEach((p, pi) => p.reps.forEach(r => r.rows.forEach(x => {
+    if (x.rejected) return;
+    const k = x.location || '—';
+    if (!locMap[k]) locMap[k] = { name: k, known: known.has(k), per: P.map(() => ({ hours: 0, ot: 0, shifts: 0, staff: new Set(), visitors: new Set() })) };
+    const c = locMap[k].per[pi];
+    c.hours += x.hours; c.ot += x.ot; c.shifts++; c.staff.add(r.staff.id);
+    if (x.home && x.location !== x.home) c.visitors.add(r.staff.id);
+  })));
+  const locations = Object.values(locMap).map(l => {
+    const per = l.per.map(c => ({ hours: c.hours, ot: c.ot, shifts: c.shifts, staff: c.staff.size, visitors: c.visitors.size }));
+    const sum = k => per.reduce((a, c) => a + c[k], 0);
+    return { name: l.name, known: l.known, per, hours: sum('hours'), ot: sum('ot'), shifts: sum('shifts'),
+             homeStaff: people.filter(s => s.loc === l.name).length, everVisited: per.some(c => c.visitors > 0) };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+
+  // ── Fatigue ──
+  const fatigue = { over16: [], over24: [], streaks: [], highWeeks: [] };
+  P.forEach(p => p.reps.forEach(r => {
+    const nm = mrName(r.staff), counted = r.rows.filter(x => !x.rejected);
+    counted.filter(x => x.hours > 16).forEach(x => fatigue.over16.push({ name: nm, date: x.date, location: x.location, start: x.start, end: x.end, hours: x.hours }));
+    Object.entries(r._mr.byDay).forEach(([d, h]) => {
+      if (h > 24) fatigue.over24.push({ name: nm, date: d, hours: h, places: [...new Set(counted.filter(x => x.date === d).map(x => x.location))] });
+    });
+    if (r.streak && r.streak.len >= 7) fatigue.streaks.push({ name: nm, len: r.streak.len, start: r.streak.start, end: r.streak.end });
+    r.weeks.filter(w => !w.partial && w.hours >= 60).forEach(w => fatigue.highWeeks.push({ name: nm, start: w.start, end: w.end, hours: w.hours }));
+  }));
+  fatigue.over16.sort((a, b) => b.hours - a.hours);
+  fatigue.streaks.sort((a, b) => b.len - a.len || a.start.localeCompare(b.start));
+  fatigue.highWeeks.sort((a, b) => b.hours - a.hours);
+  const long16By = persons.filter(a => a.long16 > 0).sort((a, b) => b.long16 - a.long16);
+
+  // ── Data issues ──
+  // Locations where anyone (in any group) worked in these dates.
+  const workedAt = new Set((allComputed || []).filter(s => s.shiftStatus !== 'rejected' && s.date >= from && s.date <= to).map(s => s.location));
+  const issues = [];
+  persons.filter(a => a.staff.status !== 'Active' && a.total > 0).forEach(a =>
+    issues.push({ what: 'Staff record is Inactive but has hours', where: `${mrName(a.staff)} (${a.staff.id}) — ${mrH(a.total)} hrs`, todo: 'Move the hours to the active record, or set this record back to Active. Payroll holds hours for inactive staff until they are approved.', fix: 'HR data' }));
+  const byName = {};
+  people.forEach(st => { const k = (String(st.first || '') + ' ' + String(st.last || '')).toLowerCase().replace(/[^a-z]/g, ''); if (k) (byName[k] = byName[k] || []).push(st); });
+  Object.values(byName).filter(list => list.length > 1 && list.some(st => personMap[st.id])).forEach(list =>
+    issues.push({ what: 'More than one staff record for the same name', where: list.map(st => `${mrName(st)} (${st.id}${st.status !== 'Active' ? ', Inactive' : ''}) — ${mrH(personMap[st.id] ? personMap[st.id].total : 0)} hrs`).join('; '),
+                  todo: 'If this is one person, keep one record and move the hours to it, so their hours and overtime are counted together.', fix: 'HR data' }));
+  persons.filter(a => /[^A-Za-z\s'\-.]/.test(`${a.staff.first || ''}${a.staff.last || ''}`) || /\s{2,}|^\s|\s$/.test(a.staff.first || '') || /\s{2,}|^\s|\s$/.test(a.staff.last || '')).forEach(a =>
+    issues.push({ what: 'Name has extra characters or spaces', where: `"${a.staff.last}, ${a.staff.first}" (${a.staff.id})`, todo: 'Correct the name in the Staff Register so it matches ADP.', fix: 'HR data' }));
+  const homeless = persons.filter(a => a.total > 0 && a.homeHours === 0 && (!a.staff.loc || !workedAt.has(a.staff.loc)));
+  homeless.forEach(a =>
+    issues.push({ what: 'Home location where no shifts are worked', where: `${mrName(a.staff)} — home location "${a.staff.loc || 'none'}", ${mrH(a.total)} hrs all at other locations`,
+                  todo: homeFirst ? `Give them a real home location. Under the current overtime rule, only hours at the home location count toward the first ${threshold}, so as things stand they can never be paid overtime.` : 'Give them a real home location so reports and pay rates are right.',
+                  fix: 'HR data, and a business decision' }));
+  persons.filter(a => a.payType !== 'hourly' && a.total > 0).forEach(a =>
+    issues.push({ what: a.payType === 'salary' ? 'Marked as paid a fixed salary' : 'Paid through the external payroll program', where: `${mrName(a.staff)} (${a.staff.title || '—'}) — ${mrH(a.total)} hrs`,
+                  todo: 'Confirm the pay basis and whether the role is exempt from overtime. Their hours are left out of the overtime rule check.', fix: 'Business and legal' }));
+  locations.filter(l => !l.known && l.name !== '—').forEach(l =>
+    issues.push({ what: 'Shifts at a location that is not on the Locations page', where: `"${l.name}" — ${l.shifts} shifts, ${mrH(l.hours)} hrs`, todo: 'Correct the location on those shifts, or add the location on the Locations page.', fix: 'HR data' }));
+  if (totals.rejected) issues.push({ what: 'Rejected shifts (listed on timesheets, not paid)', where: `${totals.rejected} shift${totals.rejected === 1 ? '' : 's'} in these dates`, todo: 'No action unless a rejection was a mistake. They are already left out of every total here.', fix: 'Information' });
+  const offBreak = [];
+  if (typeof officeBreakMinutes === 'function' && officeBreakMinutes() > 0) P.forEach(p => p.reps.forEach(r => r.rows.forEach(x => {
+    if (x.rejected || x.mealMin !== null || x.source === 'adp' || !isOfficeLocation(x.location) || isWeekendDate(x.date)) return;
+    if (shiftBreakMin(x.location, x.date, x.hours) > 0) offBreak.push({ name: mrName(r.staff), date: x.date, hours: x.hours });
+  })));
+  if (offBreak.length) {
+    const names = [...new Set(offBreak.map(o => o.name))];
+    issues.push({ what: `Office weekday shifts with no ${officeBreakMinutes()}-minute break taken off`, where: `${offBreak.length} shift${offBreak.length === 1 ? '' : 's'} (${names.join(', ')})`,
+                  todo: 'Most were entered before the Office break rule started. For the current pay period, the yellow box on the Timesheet Log takes the break off in one click. Older periods may already be paid in ADP: decide whether to correct them.', fix: 'Business decision, then data' });
+  }
+  const draft = periodRows.filter(t => t.status && !t.status.final);
+  if (draft.length) issues.push({ what: 'Pay period not confirmed for payroll yet', where: draft.map(t => t.label).join('; '), todo: 'Hours in these periods can still change. Confirm the period on the Payroll page once ADP payroll is final.', fix: 'Payroll process' });
+
+  // ── Headline findings, in plain words ──
+  const findings = [];
+  const first = periodRows[0], last = periodRows[periodRows.length - 1];
+  if (periodRows.length > 1) {
+    const ch = mrChange(first.hours, last.hours), co = mrChange(first.ot, last.ot);
+    const dir = v => v === null ? 'changed' : v > 0 ? `rose ${Math.abs(v)}%` : v < 0 ? `fell ${Math.abs(v)}%` : 'stayed the same';
+    findings.push({ title: 'Trend', text: `From the first pay period to the last, hours ${dir(ch)} (${mrH(first.hours)} to ${mrH(last.hours)}) and overtime ${dir(co)} (${mrH(first.ot)} to ${mrH(last.ot)}).` });
+  }
+  const topLoc = locations.slice().sort((a, b) => b.ot - a.ot)[0];
+  if (topLoc && topLoc.ot > 0) findings.push({ title: 'Where overtime falls', text: `${topLoc.name} carried the most overtime: ${mrH(topLoc.ot)} hours, ${mrPct(topLoc.ot, topLoc.hours)} of its hours${topLoc.everVisited ? '' : ', and no one from another location worked there'}.` });
+  const earners = persons.filter(a => a.ot > 0).sort((a, b) => b.ot - a.ot);
+  if (earners.length) {
+    const top = earners.slice(0, Math.min(4, earners.length)), share = top.reduce((a, x) => a + x.ot, 0);
+    const names = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+    const who = names(top.map(a => mrName(a.staff)));
+    findings.push({ title: 'Who earns it', text: `${earners.length} of ${persons.length} ${G.people} ${earners.length === 1 ? 'was' : 'were'} paid overtime. ` +
+      (top.length === earners.length ? `${who} earned all ${mrH(totals.ot)} overtime hours.` : `${who} earned ${mrH(share)} of the ${mrH(totals.ot)} overtime hours (${mrPct(share, totals.ot)}).`) });
+  }
+  if (totals.gap > 0.005) findings.push({ title: 'Overtime rule', text: `${mrH(totals.over40)} hours were worked above 40 in a workweek, against ${mrH(totals.ot)} overtime hours paid under the current rule (${otRuleText()}). ${mrH(totals.gap)} of those hours were not paid as overtime. This is a question for management and employment counsel, not a software setting.` });
+  if (homeless.length) {
+    const hh = mrH(homeless.reduce((a, x) => a + x.total, 0));
+    findings.push({ title: 'Home location', text: `${homeless.map(a => mrName(a.staff)).join(' and ')} ${homeless.length === 1 ? 'has' : 'have'} a home location where no shifts are worked.` +
+      (homeFirst ? ` Under the current rule only hours at the home location count toward the first ${threshold}, so their ${hh} hours can never become overtime.` : ` All ${hh} of their hours are at other locations.`) });
+  }
+  const fat = [];
+  if (totals.long16) fat.push(`${totals.long16} single shift${totals.long16 === 1 ? '' : 's'} of 16 hours or more`);
+  if (fatigue.over24.length) fat.push(`${fatigue.over24.length} day${fatigue.over24.length === 1 ? '' : 's'} with more than 24 hours on duty`);
+  if (fatigue.streaks.length) fat.push(`${fatigue.streaks.length} run${fatigue.streaks.length === 1 ? '' : 's'} of 7 or more days in a row (longest ${fatigue.streaks[0].len})`);
+  if (fat.length) findings.push({ title: 'Fatigue', text: fat.join(', ') + '.' });
+
+  // ── Recommended actions (only the ones the data calls for) ──
+  const actions = [];
+  if (totals.gap > 0.005) {
+    actions.push({ action: 'Have employment counsel review the overtime rule against the FLSA and the Pennsylvania Minimum Wage Act, and choose one lawful method (40 hours in a workweek, or 8 and 80 with written agreements).', who: 'Owner / management with counsel', type: 'Legal', when: 'Before the next payroll' });
+    actions.push({ action: 'Compare the overtime ADP actually paid in these periods with the workweek figures in this report, person by person, and decide on any back pay.', who: 'Payroll Officer, HR Manager, counsel', type: 'Payroll and legal', when: 'Within 30 days' });
+  }
+  if (homeless.length) actions.push({ action: `Give ${homeless.map(a => mrName(a.staff)).join(' and ')} a real home location in the Staff Register and in ADP.`, who: 'HR Manager', type: 'HR data', when: 'This week' });
+  // Staffing advice only for locations that are home to people in this group
+  // (a few cover shifts elsewhere say nothing about that location's staffing).
+  const busy = locations.filter(l => l.homeStaff > 0 && l.hours > 0 && l.ot / l.hours >= 0.08).sort((a, b) => b.ot / b.hours - a.ot / a.hours);
+  if (busy.length) actions.push({ action: `Review staffing at ${busy.map(l => `${l.name} (${mrPct(l.ot, l.hours)} overtime)`).join(', ')}: add regular hours or share cover between locations.`, who: 'Program Manager, management', type: 'Staffing', when: 'Next schedule cycle' });
+  if (totals.long16 || fatigue.over24.length || fatigue.streaks.length) actions.push({ action: 'Set written limits for the longest shift, rest between shifts and the most days in a row, with Program Manager approval for any exception. No single stretch over 24 hours.', who: 'Management', type: 'Policy', when: 'Within 30 days' });
+  const dataFix = issues.filter(i => /HR data/.test(i.fix));
+  if (dataFix.length) actions.push({ action: `Fix the ${dataFix.length} staff record item${dataFix.length === 1 ? '' : 's'} listed under data issues.`, who: 'HR Manager', type: 'HR data', when: 'This week' });
+  if (draft.length) actions.push({ action: 'Confirm each pay period in the Time System within three working days, before ADP payroll runs.', who: 'Payroll Officer', type: 'Payroll process', when: 'Ongoing' });
+
+  return { group, groupInfo: G, from, to, periods: periodRows, totals, persons, locations, fatigue, long16By, issues, findings, actions,
+           homeless, is14, homeFirst, rule: otRuleText(), threshold, peopleInGroup: people.length };
+}
+
+// ── Page ──
+function renderMgmtReportPage() {
+  const perSel = document.getElementById('mr-last');
+  const periods = srPeriodList();
+  const today = todayLocalISO();
+  const prev = perSel.value;
+  perSel.innerHTML = periods.map(p => `<option value="${esc(p.start)}">${esc(p.label)}${p.isCurrent ? ' ← CURRENT' : ''}</option>`).join('');
+  // Default: the most recent pay period that has already ended.
+  const ended = periods.find(p => p.end < today) || periods[0];
+  perSel.value = prev && [...perSel.options].some(o => o.value === prev) ? prev : (ended ? ended.start : '');
+  const canPay = srCanSeePay();
+  document.getElementById('mr-opt-pay-wrap').style.display = canPay ? '' : 'none';
+  if (!canPay) document.getElementById('mr-opt-pay').checked = false;
+  mrGenerate();
+}
+
+function mrGenerate() {
+  const out = document.getElementById('mr-output');
+  const group = document.getElementById('mr-group').value;
+  const lastStart = document.getElementById('mr-last').value;
+  const count = Math.max(1, Math.min(26, parseInt(document.getElementById('mr-count').value, 10) || 1));
+  if (!lastStart) { _mrLast = null; out.innerHTML = '<div class="sr-empty">No pay periods are set up yet.</div>'; return; }
+  const periods = mrPeriodsEnding(lastStart, count).map(p => ({ ...p, status: srRangeStatus(p.start, p.end) }));
+  const rep = mrBuildManagementReport(group, periods, computeShiftsWithOT(), STAFF, LOCATIONS.map(l => l.name));
+  const opts = {
+    showPay: srCanSeePay() && document.getElementById('mr-opt-pay').checked,
+    appendix: document.getElementById('mr-opt-appendix').checked
+  };
+  const meta = {
+    generatedBy: _currentUser ? (_currentUser.name || _currentUser.username || '') : '',
+    generatedAt: new Date().toLocaleString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit' }),
+    rangeText: `${formatDateDisplay(rep.from)} – ${formatDateDisplay(rep.to)}`
+  };
+  _mrLast = { rep, opts, meta };
+  if (!rep.persons.length) {
+    out.innerHTML = `<div class="sr-empty">No hours recorded for ${esc(rep.groupInfo.people)} from ${esc(meta.rangeText)}.<br><span style="font-size:12px">Pick a different last pay period or more pay periods.</span></div>`;
+    return;
+  }
+  out.innerHTML = mrReportHtml(rep, opts, meta);
+}
+
+// ── The report on paper ──
+function mrHead(rep, meta, subtitle) {
+  const allFinal = rep.periods.every(p => p.status && p.status.final);
+  return `<div class="sr-head">
+      <div class="sr-brand"><img class="sr-logo" src="${ASO_LOGO}" alt=""><div><div class="sr-org">American Safety Options, Inc.</div><div class="sr-doc">Management Report — ${esc(rep.groupInfo.label)}${subtitle ? ' · ' + esc(subtitle) : ''}</div></div></div>
+      <div class="sr-head-r"><div class="sr-period">${rep.periods.length} pay period${rep.periods.length === 1 ? '' : 's'} · ${esc(meta.rangeText)}</div><div class="sr-status ${allFinal ? 'sr-final' : 'sr-draft'}">${allFinal ? 'All periods final — payroll confirmed' : 'Includes periods not yet confirmed for payroll'}</div></div>
+    </div>`;
+}
+function mrFoot(meta, part) {
+  return `<div class="sr-foot"><span>Generated ${esc(meta.generatedAt)}${meta.generatedBy ? ' by ' + esc(meta.generatedBy) : ''} · ASO Time System</span><span>Confidential personnel and payroll record · ${esc(part)}</span></div>`;
+}
+function mrBar(v, max) { const w = max > 0 ? Math.max(2, Math.round(v / max * 100)) : 0; return `<span class="mr-bar"><i style="width:${w}%"></i></span>`; }
+
+function mrReportHtml(rep, opts, meta) {
+  const G = rep.groupInfo, T = rep.totals, pay = opts.showPay;
+  const n = rep.periods.length;
+  // Per-period columns fit up to six periods; beyond that the tables show totals (the CSV keeps every period).
+  const perCols = n <= 6;
+  const pHead = perCols ? rep.periods.map(p => `<th class="sr-num">${esc(p.label)}</th>`).join('') : '';
+  const maxOt = Math.max(...rep.periods.map(p => p.ot), 0);
+
+  // Page 1 — summary and pay periods
+  let h = `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Summary')}
+    <div class="mr-scope"><b>Who is in this report:</b> ${esc(G.who)} ${rep.persons.length} ${esc(G.people)} worked in these dates.</div>
+    <div class="sr-tiles">
+      <div class="sr-tile"><div class="sr-tile-l">${esc(G.people)}</div><div class="sr-tile-v">${rep.persons.length}</div><div class="sr-tile-s">with hours</div></div>
+      <div class="sr-tile"><div class="sr-tile-l">Shifts</div><div class="sr-tile-v">${T.shifts.toLocaleString('en-US')}</div><div class="sr-tile-s">${T.doubles} double</div></div>
+      <div class="sr-tile"><div class="sr-tile-l">Hours worked</div><div class="sr-tile-v">${mrH(T.hours)}</div><div class="sr-tile-s">regular ${mrH(T.reg)}</div></div>
+      <div class="sr-tile"><div class="sr-tile-l">Overtime hours</div><div class="sr-tile-v">${mrH(T.ot)}</div><div class="sr-tile-s">${mrPct(T.ot, T.hours)} of hours</div></div>
+      ${pay ? `<div class="sr-tile"><div class="sr-tile-l">Overtime pay</div><div class="sr-tile-v">${$fmt(T.otPay)}</div><div class="sr-tile-s">hourly staff, from the pay rates</div></div>` : ''}
+    </div>
+    <div class="sr-h" style="margin-top:12px">What management needs to know</div>
+    <ol class="mr-find">${rep.findings.map(f => `<li><b>${esc(f.title)}.</b> ${esc(f.text)}</li>`).join('')}</ol>
+    <div class="mr-note">ADP is the official payroll. These figures are what the Time System recorded and approved from the signed time log sheets. Where this report shows a gap, the next step is to check what ADP actually paid.</div>
+    <div class="sr-h" style="margin-top:12px">Pay periods at a glance</div>
+    <table class="sr-table"><thead><tr><th>Pay period</th><th>Payroll status</th><th class="sr-num">Staff</th><th class="sr-num">Shifts</th><th class="sr-num">Hours</th><th class="sr-num">Regular</th><th class="sr-num">Overtime</th><th class="sr-num">OT %</th><th>Overtime</th>${pay ? '<th class="sr-num">OT pay</th>' : ''}<th class="sr-num">Double shifts</th><th class="sr-num">16+ hr shifts</th><th class="sr-num">At other locations</th></tr></thead><tbody>
+    ${rep.periods.map(p => `<tr><td class="sr-nw"><b>${esc(p.label)}</b></td><td class="sr-nw ${p.status && p.status.final ? 'mr-ok' : 'mr-bad'}">${esc(p.status ? (p.status.final ? 'Final' : 'Not confirmed') : '—')}</td><td class="sr-num">${p.staff}</td><td class="sr-num">${p.shifts}</td><td class="sr-num"><b>${mrH(p.hours)}</b></td><td class="sr-num">${mrH(p.reg)}</td><td class="sr-num"><b>${mrH(p.ot)}</b></td><td class="sr-num">${mrPct(p.ot, p.hours)}</td><td>${mrBar(p.ot, maxOt)}</td>${pay ? `<td class="sr-num">${$fmt(p.otPay)}</td>` : ''}<td class="sr-num">${p.doubles}</td><td class="sr-num">${p.long16}</td><td class="sr-num">${p.awayStaff} (${mrH(p.awayHours)} hrs)</td></tr>`).join('')}
+    <tr class="sr-tot"><td colspan="2">TOTAL</td><td class="sr-num">${rep.persons.length}</td><td class="sr-num">${T.shifts}</td><td class="sr-num">${mrH(T.hours)}</td><td class="sr-num">${mrH(T.reg)}</td><td class="sr-num">${mrH(T.ot)}</td><td class="sr-num">${mrPct(T.ot, T.hours)}</td><td></td>${pay ? `<td class="sr-num">${$fmt(T.otPay)}</td>` : ''}<td class="sr-num">${T.doubles}</td><td class="sr-num">${T.long16}</td><td class="sr-num">${mrH(T.awayHours)} hrs</td></tr>
+    </tbody></table>
+    <div class="sr-key">Staff = people with hours in that period. Total staff = different people across all periods. Overtime follows the current rule: ${esc(rep.rule)}.</div>
+    ${mrFoot(meta, 'summary')}</section>`;
+
+  // Page 2 — locations and who earns overtime
+  const earners = rep.persons.filter(a => a.ot > 0).sort((a, b) => b.ot - a.ot);
+  h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Hours and overtime')}
+    <div class="sr-h" style="margin-top:12px">Hours by location</div>
+    <table class="sr-table"><thead><tr><th>Location</th>${pHead}<th class="sr-num">Hours</th><th class="sr-num">Overtime</th><th class="sr-num">OT %</th><th class="sr-num">Shifts</th><th class="sr-num">From other locations</th></tr></thead><tbody>
+    ${rep.locations.map(l => `<tr><td class="sr-nw"><b>${esc(l.name)}</b>${l.known ? '' : ' <span class="sr-flag">not on Locations page</span>'}</td>${perCols ? l.per.map(c => `<td class="sr-num">${mrH(c.hours)}<div class="sr-dim">OT ${mrH(c.ot)}</div></td>`).join('') : ''}<td class="sr-num"><b>${mrH(l.hours)}</b></td><td class="sr-num"><b>${mrH(l.ot)}</b></td><td class="sr-num">${mrPct(l.ot, l.hours)}</td><td class="sr-num">${l.shifts}</td><td class="sr-num">${perCols ? l.per.map(c => c.visitors).join(' / ') : Math.max(...l.per.map(c => c.visitors))}</td></tr>`).join('')}
+    <tr class="sr-tot"><td>ALL LOCATIONS</td>${perCols ? rep.periods.map(p => `<td class="sr-num">${mrH(p.hours)}</td>`).join('') : ''}<td class="sr-num">${mrH(T.hours)}</td><td class="sr-num">${mrH(T.ot)}</td><td class="sr-num">${mrPct(T.ot, T.hours)}</td><td class="sr-num">${T.shifts}</td><td></td></tr>
+    </tbody></table>
+    <div class="sr-key">Hours each ${esc(G.person)} worked at each location, with the overtime that fell on those shifts. Overtime is worked out on each person's whole pay period, then shown against the shift it fell on. "From other locations" = how many people whose home is elsewhere worked there, ${perCols ? 'per period' : 'in the busiest period'}.${perCols ? '' : ' With more than six pay periods the table shows totals only; the CSV has every period.'}</div>
+    <div class="sr-h" style="margin-top:14px">Overtime — who earned it</div>
+    ${earners.length ? `<table class="sr-table"><thead><tr><th>${esc(G.person)}</th><th>Home location</th>${pHead}<th class="sr-num">Overtime</th>${pay ? '<th class="sr-num">OT pay</th>' : ''}<th class="sr-num">Total hours</th><th class="sr-num">Avg hrs / week</th></tr></thead><tbody>
+    ${earners.map(a => `<tr><td class="sr-nw"><b>${esc(mrName(a.staff))}</b></td><td class="sr-nw">${esc(a.staff.loc || '—')}</td>${perCols ? a.per.map(c => `<td class="sr-num">${c ? mrH(c.ot) : '<span class="sr-dim">—</span>'}</td>`).join('') : ''}<td class="sr-num"><b>${mrH(a.ot)}</b></td>${pay ? `<td class="sr-num">${a.payType === 'hourly' ? $fmt(a.otPay) : '—'}</td>` : ''}<td class="sr-num">${mrH(a.total)}</td><td class="sr-num">${a.avgWeek.toFixed(1)}</td></tr>`).join('')}
+    <tr class="sr-tot"><td colspan="2">ALL ${esc(G.short.toUpperCase())} STAFF</td>${perCols ? rep.periods.map(p => `<td class="sr-num">${mrH(p.ot)}</td>`).join('') : ''}<td class="sr-num">${mrH(T.ot)}</td>${pay ? `<td class="sr-num">${$fmt(T.otPay)}</td>` : ''}<td class="sr-num">${mrH(T.hours)}</td><td></td></tr>
+    </tbody></table>
+    <div class="sr-key">${earners.length} of ${rep.persons.length} ${esc(G.people)} were paid overtime. — = not on a timesheet that period. Average per week = total hours divided by the weeks the person was on a timesheet.</div>` : '<div class="mr-note">No overtime was paid in these dates.</div>'}
+    ${mrFoot(meta, 'hours and overtime')}</section>`;
+
+  // Page 3 — the overtime rule check
+  const gapList = rep.persons.filter(a => a.gap > 0.005).sort((a, b) => b.gap - a.gap);
+  const salaried = rep.persons.filter(a => a.payType !== 'hourly');
+  h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Overtime rule check')}
+    <div class="sr-h" style="margin-top:12px">Overtime rule — business and legal check</div>
+    <p class="mr-p"><b>The rule the system uses now:</b> overtime after ${esc(rep.rule)}. The system does exactly what this rule says; this page asks whether the rule itself meets the law.</p>
+    <p class="mr-p"><b>What the law allows:</b> under the federal Fair Labor Standards Act a group home must pay overtime after 40 hours in a 7-day workweek. The alternative is the "8 and 80" method — overtime for hours over 8 in a workday and over 80 in a 14-day period — and only with a prior agreement with the employees. Pennsylvania allows the same 8 and 80 option (Act 109 of 2012). Hours for the same employer at different locations are normally added together.</p>
+    <table class="sr-table sr-table-lg" style="max-width:6.2in"><thead><tr><th>Measure (hourly staff)</th><th class="sr-num">These dates</th></tr></thead><tbody>
+      <tr><td>Hours worked above 40 in a workweek</td><td class="sr-num"><b>${mrH(T.over40)}</b></td></tr>
+      <tr><td>Overtime hours paid under the current rule</td><td class="sr-num"><b>${mrH(T.ot)}</b></td></tr>
+      <tr><td>Hours above 40 in a workweek not paid as overtime</td><td class="sr-num"><b>${mrH(T.gap)}</b></td></tr>
+      ${rep.homeFirst ? `<tr><td>Overtime if every location counted toward the first ${rep.threshold} hours</td><td class="sr-num">${mrH(T.allLoc)} <span class="sr-dim">(${mrH(Math.max(0, T.allLoc - T.ot))} more than paid)</span></td></tr>` : ''}
+      ${rep.is14 ? `<tr><td>Estimated overtime under 8 and 80 (over 8 in a day or over 80 in the period, whichever is more)</td><td class="sr-num">about ${mrH(T.e880)} <span class="sr-dim">(${mrH(Math.max(0, T.e880 - T.ot))} more than paid)</span></td></tr>` : ''}
+    </tbody></table>
+    ${gapList.length ? `<div class="sr-h" style="margin-top:12px">${esc(G.people)} with hours above 40 in a workweek not paid as overtime</div>
+    <table class="sr-table"><thead><tr><th>${esc(G.person)}</th><th>Home location</th><th class="sr-num">Hours above 40 in a workweek</th><th class="sr-num">Overtime paid</th><th class="sr-num">Not paid as overtime</th><th class="sr-num">Periods affected</th></tr></thead><tbody>
+    ${gapList.map(a => `<tr><td class="sr-nw"><b>${esc(mrName(a.staff))}</b></td><td class="sr-nw">${esc(a.staff.loc || '—')}</td><td class="sr-num">${mrH(a.over40)}</td><td class="sr-num">${mrH(a.ot)}</td><td class="sr-num"><b>${mrH(a.gap)}</b></td><td class="sr-num">${a.gapPeriods} of ${n}</td></tr>`).join('')}
+    </tbody></table>` : '<div class="mr-note" style="margin-top:10px">Nobody worked more than 40 hours in a workweek without being paid at least that much overtime.</div>'}
+    ${salaried.length ? `<div class="sr-key">Left out of this check (not paid by the hour in the system): ${salaried.map(a => esc(mrName(a.staff))).join(', ')}.</div>` : ''}
+    <div class="mr-note" style="margin-top:10px"><b>Honest assessment.</b> These figures come from the Time System, not ADP. If ADP paid what the Time System approved, ASO may owe back overtime pay, and the amount grows every pay period the rule stays the same. This is not legal advice. The decision belongs to management and employment counsel. Once a lawful method is chosen, the overtime calculation in the system can be changed to match it.</div>
+    <div class="sr-key">Workweeks are Sunday to Saturday blocks counted from the pay period start date. The 8 and 80 estimate treats each shift's start date as the workday.</div>
+    ${mrFoot(meta, 'overtime rule check')}</section>`;
+
+  // Page 4 — working across locations and fatigue
+  const away = rep.persons.filter(a => a.awayHours > 0).sort((a, b) => b.awayHours - a.awayHours);
+  const F = rep.fatigue;
+  h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Locations and fatigue')}
+    <div class="sr-h" style="margin-top:12px">${esc(G.people)} working at other locations</div>
+    ${away.length ? `<table class="sr-table"><thead><tr><th>${esc(G.person)}</th><th>Home location</th><th>Locations worked</th><th class="sr-num">Hours away</th><th class="sr-num">Total hours</th><th class="sr-num">Share away</th><th class="sr-num">Overtime paid</th></tr></thead><tbody>
+    ${away.map(a => `<tr><td class="sr-nw"><b>${esc(mrName(a.staff))}</b></td><td class="sr-nw">${esc(a.staff.loc || '—')}${rep.homeless.includes(a) ? ' <span class="sr-flag">no shifts here</span>' : ''}</td><td>${esc(a.places.join(', '))}</td><td class="sr-num"><b>${mrH(a.awayHours)}</b></td><td class="sr-num">${mrH(a.total)}</td><td class="sr-num">${mrPct(a.awayHours, a.total)}</td><td class="sr-num">${mrH(a.ot)}</td></tr>`).join('')}
+    <tr class="sr-tot"><td colspan="3">TOTAL</td><td class="sr-num">${mrH(T.awayHours)}</td><td class="sr-num">${mrH(T.hours)}</td><td class="sr-num">${mrPct(T.awayHours, T.hours)}</td><td></td></tr>
+    </tbody></table>
+    ${rep.homeFirst ? `<div class="sr-key">Under the current rule, hours at another location count as regular time until the person has ${rep.threshold} hours at their home location. Regular hours at another location are paid at that location's rate and overtime at the home location's rate; when one person has different rates in the same week, the law normally bases the overtime premium on a weighted average — include this in the review with counsel.</div>` : ''}` : '<div class="mr-note">Nobody worked away from their home location in these dates.</div>'}
+    <div class="sr-h" style="margin-top:14px">Long shifts, days in a row and fatigue</div>
+    <ul class="mr-list">
+      <li><b>${T.long16} single shift${T.long16 === 1 ? '' : 's'} of 16 hours or more</b>${T.long16 ? ` (${rep.periods.map(p => p.long16).join(', ')} by period). Most often: ${rep.long16By.slice(0, 7).map(a => `${esc(mrName(a.staff))} (${a.long16})`).join(', ')}.` : '.'}</li>
+      <li><b>${F.over16.length} shift${F.over16.length === 1 ? '' : 's'} longer than 16 hours</b>${F.over16.length ? ': ' + F.over16.slice(0, 10).map(x => `${esc(x.name)} ${mrH(x.hours)} hrs at ${esc(x.location)} (${esc(formatDateDisplay(x.date))}, ${esc(srTime(x.start))} to ${esc(srTime(x.end))})`).join('; ') + (F.over16.length > 10 ? `; and ${F.over16.length - 10} more` : '') + '.' : '.'}</li>
+      <li><b>${F.over24.length} day${F.over24.length === 1 ? '' : 's'} with more than 24 hours on duty</b>${F.over24.length ? ': ' + F.over24.map(x => `${esc(x.name)} ${mrH(x.hours)} hrs on ${esc(formatDateDisplay(x.date))} (${esc(x.places.join(' then '))})`).join('; ') + '.' : '.'}</li>
+      <li><b>${F.streaks.length} run${F.streaks.length === 1 ? '' : 's'} of 7 or more days in a row</b> within a pay period${F.streaks.length ? ': ' + F.streaks.slice(0, 10).map(x => `${esc(x.name)} ${x.len} days (${esc(srShortDate(x.start))} – ${esc(srShortDate(x.end))})`).join('; ') + '.' : '.'}</li>
+      <li><b>${F.highWeeks.length} workweek${F.highWeeks.length === 1 ? '' : 's'} of 60 hours or more</b>${F.highWeeks.length ? ': ' + F.highWeeks.slice(0, 10).map(x => `${esc(x.name)} ${mrH(x.hours)} hrs (week of ${esc(srShortDate(x.start))})`).join('; ') + '.' : '.'}</li>
+    </ul>
+    ${mrFoot(meta, 'locations and fatigue')}</section>`;
+
+  // Page 5 — data issues and recommended actions
+  h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Issues and actions')}
+    <div class="sr-h" style="margin-top:12px">Data and system issues found in these records</div>
+    ${rep.issues.length ? `<table class="sr-table"><thead><tr><th>Issue</th><th>Where</th><th>What to do</th><th>Type of fix</th></tr></thead><tbody>
+    ${rep.issues.map(i => `<tr><td><b>${esc(i.what)}</b></td><td>${esc(i.where)}</td><td>${esc(i.todo)}</td><td class="sr-nw">${esc(i.fix)}</td></tr>`).join('')}
+    </tbody></table>` : '<div class="mr-note">No data issues found.</div>'}
+    <div class="sr-h" style="margin-top:14px">Recommended actions</div>
+    ${rep.actions.length ? `<table class="sr-table"><thead><tr><th class="sr-num">#</th><th>Action</th><th>Who decides</th><th>Type</th><th>When</th></tr></thead><tbody>
+    ${rep.actions.map((a, i) => `<tr><td class="sr-num">${i + 1}</td><td>${esc(a.action)}</td><td>${esc(a.who)}</td><td class="sr-nw">${esc(a.type)}</td><td class="sr-nw">${esc(a.when)}</td></tr>`).join('')}
+    </tbody></table>` : '<div class="mr-note">Nothing in these records calls for action.</div>'}
+    <div class="sr-key">Actions are suggested from what the records show. "Legal" and "Business" items are decisions for management; only "Code" items are changes to the Time System.</div>
+    ${mrFoot(meta, 'issues and actions')}</section>`;
+
+  // Page 6 — each person
+  if (opts.appendix) h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Each person')}
+    <div class="sr-h" style="margin-top:12px">Each ${esc(G.person)}'s totals for these dates</div>
+    <table class="sr-table"><thead><tr><th>${esc(G.person)}</th><th>Position</th><th>Home location</th><th class="sr-num">Total hours</th><th class="sr-num">Regular</th><th class="sr-num">Overtime</th>${pay ? '<th class="sr-num">OT pay</th>' : ''}<th class="sr-num">16+ hr shifts</th><th class="sr-num">Hours at other locations</th></tr></thead><tbody>
+    ${rep.persons.map(a => `<tr><td class="sr-nw"><b>${esc(mrName(a.staff))}</b>${a.staff.status !== 'Active' ? ' <span class="sr-flag">Inactive</span>' : ''}</td><td class="sr-nw">${esc(a.staff.title || '—')}</td><td class="sr-nw">${esc(a.staff.loc || '—')}</td><td class="sr-num"><b>${mrH(a.total)}</b></td><td class="sr-num">${mrH(a.reg)}</td><td class="sr-num">${a.ot > 0 ? '<b>' + mrH(a.ot) + '</b>' : mrH(0)}</td>${pay ? `<td class="sr-num">${a.payType === 'hourly' ? $fmt(a.otPay) : '—'}</td>` : ''}<td class="sr-num">${a.long16}</td><td class="sr-num">${mrH(a.awayHours)}</td></tr>`).join('')}
+    <tr class="sr-tot"><td colspan="3">ALL (${rep.persons.length})</td><td class="sr-num">${mrH(T.hours)}</td><td class="sr-num">${mrH(T.reg)}</td><td class="sr-num">${mrH(T.ot)}</td>${pay ? `<td class="sr-num">${$fmt(T.otPay)}</td>` : ''}<td class="sr-num">${T.long16}</td><td class="sr-num">${mrH(T.awayHours)}</td></tr>
+    </tbody></table>
+    ${mrFoot(meta, 'each person')}</section>`;
+  return h;
+}
+
+// ── Print and CSV ──
+function mrPrint() {
+  if (!_mrLast || !_mrLast.rep.persons.length) { showToast('Nothing to print yet — pick pay periods that have hours', 'warn'); return; }
+  window.print();
+}
+window.addEventListener('beforeprint', () => {
+  const pg = document.getElementById('page-mgmtreport');
+  if (pg && pg.classList.contains('active')) document.body.classList.add('mr-printing');
+});
+window.addEventListener('afterprint', () => document.body.classList.remove('mr-printing'));
+
+function mrExportCSV() {
+  if (!_mrLast || !_mrLast.rep.persons.length) { showToast('Nothing to export yet — pick pay periods that have hours', 'warn'); return; }
+  const { rep, opts, meta } = _mrLast, T = rep.totals, pay = opts.showPay;
+  const q = v => `"${csvSafe(v).replace(/"/g, '""')}"`;
+  const line = arr => arr.map(q).join(',') + '\n';
+  let csv = line([`American Safety Options, Inc. — Management Report — ${rep.groupInfo.label}`]);
+  csv += line(['Dates', meta.rangeText]) + line(['Who is included', rep.groupInfo.who]) + line(['Overtime rule', rep.rule]);
+  csv += line(['Generated', meta.generatedAt + (meta.generatedBy ? ' by ' + meta.generatedBy : '')]) + '\n';
+  csv += line(['WHAT MANAGEMENT NEEDS TO KNOW']);
+  rep.findings.forEach(f => { csv += line([f.title, f.text]); });
+  csv += '\n' + line(['PAY PERIODS']);
+  csv += line(['Pay period start', 'Pay period end', 'Payroll status', 'Staff', 'Shifts', 'Hours', 'Regular hrs', 'OT hrs', 'OT %'].concat(pay ? ['OT pay'] : []).concat(['Double shifts', 'Shifts 16+ hrs', 'Staff at other locations', 'Hours at other locations', 'Hours above 40 in a workweek', 'Not paid as OT']));
+  rep.periods.forEach(p => { csv += line([formatDateDisplay(p.start), formatDateDisplay(p.end), p.status ? p.status.text : '', p.staff, p.shifts, srHrs(p.hours), srHrs(p.reg), srHrs(p.ot), mrPct(p.ot, p.hours)].concat(pay ? [p.otPay.toFixed(2)] : []).concat([p.doubles, p.long16, p.awayStaff, srHrs(p.awayHours), srHrs(p.over40), srHrs(p.gap)])); });
+  csv += line(['TOTAL', '', '', rep.persons.length, T.shifts, srHrs(T.hours), srHrs(T.reg), srHrs(T.ot), mrPct(T.ot, T.hours)].concat(pay ? [T.otPay.toFixed(2)] : []).concat([T.doubles, T.long16, '', srHrs(T.awayHours), srHrs(T.over40), srHrs(T.gap)]));
+  csv += '\n' + line(['HOURS BY LOCATION']);
+  csv += line(['Location'].concat(rep.periods.map(p => p.label + ' hrs'), rep.periods.map(p => p.label + ' OT'), ['Hours', 'OT hrs', 'OT %', 'Shifts']));
+  rep.locations.forEach(l => { csv += line([l.name].concat(l.per.map(c => srHrs(c.hours)), l.per.map(c => srHrs(c.ot)), [srHrs(l.hours), srHrs(l.ot), mrPct(l.ot, l.hours), l.shifts])); });
+  csv += '\n' + line(['EACH PERSON']);
+  csv += line(['Staff ID', 'Last name', 'First name', 'Position', 'Home location', 'Status', 'Pay type', 'Total hrs', 'Regular hrs', 'OT hrs'].concat(pay ? ['OT pay'] : []).concat(rep.periods.map(p => p.label + ' OT'), ['Avg hrs per week', 'Shifts 16+ hrs', 'Hours at other locations', 'Hours above 40 in a workweek', 'Not paid as OT', 'OT if all locations counted'].concat(rep.is14 ? ['8 and 80 estimate'] : [])));
+  rep.persons.forEach(a => { csv += line([a.staff.id, a.staff.last, a.staff.first, a.staff.title || '', a.staff.loc || '', a.staff.status, a.payType, srHrs(a.total), srHrs(a.reg), srHrs(a.ot)].concat(pay ? [a.payType === 'hourly' ? a.otPay.toFixed(2) : ''] : []).concat(a.per.map(c => c ? srHrs(c.ot) : ''), [a.avgWeek.toFixed(1), a.long16, srHrs(a.awayHours), srHrs(a.over40), srHrs(a.gap), srHrs(a.allLoc)].concat(rep.is14 ? [srHrs(a.e880)] : []))); });
+  csv += '\n' + line(['FATIGUE']);
+  csv += line(['Kind', 'Staff', 'Date or dates', 'Hours or days', 'Detail']);
+  rep.fatigue.over16.forEach(x => { csv += line(['Shift over 16 hrs', x.name, formatDateDisplay(x.date), srHrs(x.hours), `${x.location} ${srTime(x.start)} to ${srTime(x.end)}`]); });
+  rep.fatigue.over24.forEach(x => { csv += line(['More than 24 hrs in a day', x.name, formatDateDisplay(x.date), srHrs(x.hours), x.places.join(' then ')]); });
+  rep.fatigue.streaks.forEach(x => { csv += line(['Days in a row', x.name, `${formatDateDisplay(x.start)} - ${formatDateDisplay(x.end)}`, x.len, '']); });
+  rep.fatigue.highWeeks.forEach(x => { csv += line(['Workweek of 60+ hrs', x.name, `${formatDateDisplay(x.start)} - ${formatDateDisplay(x.end)}`, srHrs(x.hours), '']); });
+  csv += '\n' + line(['DATA ISSUES']) + line(['Issue', 'Where', 'What to do', 'Type of fix']);
+  rep.issues.forEach(i => { csv += line([i.what, i.where, i.todo, i.fix]); });
+  csv += '\n' + line(['RECOMMENDED ACTIONS']) + line(['#', 'Action', 'Who decides', 'Type', 'When']);
+  rep.actions.forEach((a, i) => { csv += line([i + 1, a.action, a.who, a.type, a.when]); });
+
+  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `ASO_Management_Report_${rep.groupInfo.short}_${rep.from}_to_${rep.to}.csv`.replace(/[^a-z0-9_.\-]/gi, '_');
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+  showToast('CSV exported ✅');
+}
+
 function srPeriodList() {
   const map = {};
   getPeriodsAroundToday(26, 1).forEach(p => { map[p.startStr] = { start: p.startStr, end: p.endStr, label: p.label, isCurrent: p.isCurrent }; });
@@ -11404,8 +12065,9 @@ function srGenerate() {
   let visitors = [];
   if (house) {
     const workedThere = new Set(inRange.filter(s => s.location === house).map(s => s.staff));
-    visitors = pool.filter(s => s.loc !== house && workedThere.has(s.id));
-    pool = pool.filter(s => s.loc === house);
+    // v127 — assigned to the house on the report's last date
+    visitors = pool.filter(s => staffLocOn(s, range.to) !== house && workedThere.has(s.id));
+    pool = pool.filter(s => staffLocOn(s, range.to) === house);
   }
   pool.sort((a, b) => (a.last + a.first).localeCompare(b.last + b.first));
   const staffSel = document.getElementById('sr-staff');
@@ -11600,9 +12262,9 @@ function srBuildHouseDays(fullReports, onlyHouse) {
     const name = x.location || 'No house';
     if (onlyHouse && name !== onlyHouse) return;
     const h = map[name] = map[name] || { house: name, byDate: {}, staffIds: new Set(), visitors: new Set(), totals: { shifts: 0, rejected: 0, hours: 0, reg: 0, ot: 0, pay: 0 } };
-    (h.byDate[x.date] = h.byDate[x.date] || []).push({ staff: r.staff, payType: r.payType, home: (r.staff.loc || '') === name, x });
+    (h.byDate[x.date] = h.byDate[x.date] || []).push({ staff: r.staff, payType: r.payType, home: (x.home || '') === name, x });
     if (x.rejected) { h.totals.rejected++; return; }
-    h.staffIds.add(r.staff.id); if ((r.staff.loc || '') !== name) h.visitors.add(r.staff.id);
+    h.staffIds.add(r.staff.id); if ((x.home || '') !== name) h.visitors.add(r.staff.id);
     h.totals.shifts++; h.totals.hours += x.hours; h.totals.reg += x.reg; h.totals.ot += x.ot; if (r.payType === 'hourly') h.totals.pay += x.pay;
   }));
   return Object.values(map).sort((a, b) => a.house.localeCompare(b.house)).map(h => {
@@ -11632,7 +12294,7 @@ function srHouseSheetHtml(h, opts, meta, n, total) {
     d.lines.forEach(l => {
       const x = l.x, pay = opts.showPay && l.payType === 'hourly';
       body += `<tr class="${x.rejected ? 'sr-rej' : l.home ? '' : 'sr-away'}">
-        <td><b>${esc(l.staff.last)}, ${esc(l.staff.first)}</b>${l.home ? '' : ` <span class="sr-flag">from ${esc(l.staff.loc || 'no home house')}</span>`}${x.type ? ` <span class="sr-dim">· ${esc(shiftTypeText(x.type, true))}</span>` : ''}</td>
+        <td><b>${esc(l.staff.last)}, ${esc(l.staff.first)}</b>${l.home ? '' : ` <span class="sr-flag">from ${esc(l.x.home || 'no home house')}</span>`}${x.type ? ` <span class="sr-dim">· ${esc(shiftTypeText(x.type, true))}</span>` : ''}</td>
         <td class="sr-nw">${esc(srTime(x.start))}</td>
         <td class="sr-nw">${esc(srTime(x.end))}${x.overnight ? '<span class="sr-dim"> +1</span>' : ''}</td>
         <td class="sr-num"><b>${x.rejected ? '<s>' + srHrs(x.enteredHours) + '</s>' : srHrs(x.hours)}</b></td>
@@ -11767,7 +12429,7 @@ function srFullSheetHtml(r, opts, meta, n, total) {
       body += `<tr class="${x.rejected ? 'sr-rej' : ''}">
         <td class="sr-nw"><b>${x.day}</b> ${esc(formatDateDisplay(x.date))}</td>
         <td class="sr-nw">${esc(shiftTypeText(x.type))}</td>
-        <td class="sr-nw">${esc(x.location)}${x.location && st.loc && x.location !== st.loc ? ' <span class="sr-dim" title="Not this staff member’s home location">•</span>' : ''}</td>
+        <td class="sr-nw">${esc(x.location)}${x.location && x.home && x.location !== x.home ? ' <span class="sr-dim" title="Not this staff member’s home location">•</span>' : ''}</td>
         <td class="sr-nw">${esc(srTime(x.start))}</td>
         <td class="sr-nw">${esc(srTime(x.end))}${x.overnight ? '<span class="sr-dim"> +1</span>' : ''}</td>
         <td class="sr-num">${x.mealMin === null ? '<span class="sr-dim">—</span>' : x.mealMin + 'm'}</td>
@@ -12209,7 +12871,7 @@ function srDownloadPDF() {
             vals = [`${x.day} ${formatDateDisplay(x.date)}`, shiftTypeText(x.type, true), x.location + (x.rejected ? ' - not counted' + (x.rejectedReason ? ': ' + x.rejectedReason : '') : ''), srTime(x.start), srTime(x.end) + (x.overnight ? ' +1' : ''), x.rejected ? '(' + srHrs(x.enteredHours) + ')' : srHrs(x.hours)];
             if (showPay) vals.push(x.rejected ? '' : $fmt(x.pay));
           } else {
-            vals = [`${x.day} ${formatDateDisplay(x.date)}`, shiftTypeText(x.type), x.location + (x.location && st.loc && x.location !== st.loc ? ' *' : ''), srTime(x.start), srTime(x.end) + (x.overnight ? ' +1' : ''),
+            vals = [`${x.day} ${formatDateDisplay(x.date)}`, shiftTypeText(x.type), x.location + (x.location && x.home && x.location !== x.home ? ' *' : ''), srTime(x.start), srTime(x.end) + (x.overnight ? ' +1' : ''),
               x.mealMin === null ? '-' : x.mealMin + 'm', x.rejected ? '(' + srHrs(x.enteredHours) + ')' : srHrs(x.hours), x.rejected ? '' : srHrs(x.reg), x.rejected ? '' : (x.ot > 0 ? srHrs(x.ot) : '-')];
             if (showPay) vals.push(x.rejected ? '' : $fmt(x.pay));
             vals.push(srSourceLabel(x.source) + (x.flags.length ? ' | ' + (x.rejected && opts.showNotes ? 'Rejected' : x.flags.join('; ')) : ''));
@@ -12353,7 +13015,7 @@ function srDownloadPDF() {
         const x = l.x, pay = opts.showPay && l.payType === 'hourly';
         if (!l.home && !x.rejected) { doc.setFillColor(255, 247, 230); doc.rect(M, y, UW, RH, 'F'); }
         font('normal', 8, x.rejected ? gray : navy);
-        const v = [`${l.staff.last}, ${l.staff.first}${l.home ? '' : '  (from ' + (l.staff.loc || 'no home house') + ')'}${x.type ? ' | ' + shiftTypeText(x.type) : ''}`, srTime(x.start), srTime(x.end) + (x.overnight ? ' +1' : ''), x.rejected ? '(' + srHrs(x.enteredHours) + ')' : srHrs(x.hours), x.rejected ? '' : srHrs(x.reg), x.rejected ? '' : (x.ot > 0 ? srHrs(x.ot) : '-')].concat(opts.showPay ? [x.rejected || !pay ? '' : $fmt(x.pay)] : []).concat([srSourceLabel(x.source) + (x.flags.length ? ' | ' + x.flags.join('; ') : '')]);
+        const v = [`${l.staff.last}, ${l.staff.first}${l.home ? '' : '  (from ' + (l.x.home || 'no home house') + ')'}${x.type ? ' | ' + shiftTypeText(x.type) : ''}`, srTime(x.start), srTime(x.end) + (x.overnight ? ' +1' : ''), x.rejected ? '(' + srHrs(x.enteredHours) + ')' : srHrs(x.hours), x.rejected ? '' : srHrs(x.reg), x.rejected ? '' : (x.ot > 0 ? srHrs(x.ot) : '-')].concat(opts.showPay ? [x.rejected || !pay ? '' : $fmt(x.pay)] : []).concat([srSourceLabel(x.source) + (x.flags.length ? ' | ' + x.flags.join('; ') : '')]);
         cols.forEach((c, i) => cell(c, String(v[i]), y + 9.5));
         doc.setDrawColor(...rule); doc.setLineWidth(0.3); doc.line(M, y + RH, R, y + RH); y += RH;
       });
@@ -13095,7 +13757,7 @@ function adpAuditState(auditLog, from, to, house) {
 }
 
 function adpRowKey(staffId, r) { return [staffId, r.date, r.adp ? r.adp.start + '-' + (r.adp.end || '') : 'x', r.shift ? r.shift.id : 'x'].join('|').replace(/\s+/g, '_'); }
-function adpRate(staff, house, date) { return staff.rate > 0 ? staff.rate : getLocRate(house || staff.loc, date); }
+function adpRate(staff, house, date) { const r = staffRateOn(staff, date); return r > 0 ? r : getLocRate(house || staffLocOn(staff, date), date); }
 
 // Works out everything shown on the page and in the report from _adp + the live timesheet.
 function adpBuild() {
@@ -14053,6 +14715,14 @@ function rbFilterStaffByHouse() {
 // such as "Staff removed" still show as a short toast.
 // ──────────────────────────────────────────────────────────
 const HELP_RULES = [
+  // v127 — the date a location or pay rate change takes effect
+  { test: /change (cannot|must) take effect|already has a change taking effect|the date the new location or pay rate takes effect/i,
+    title: 'Pick a different date for this change',
+    why: 'A new home location or pay rate applies from the date you pick. Pay periods already confirmed for payroll can\u2019t change, a change can\u2019t start in the future, and it can\u2019t start before a change already on the record.',
+    fixes: ['Look at the "takes effect from" box on the Edit Staff form. The message above says which dates are allowed.',
+            'For a move that starts in a later pay period, make the change on or after its first day.',
+            'If a confirmed pay period really needs a different location or rate, an admin must first open that period on the Payroll & Taxes page and click Unlock & Recalculate. Then the change can be dated inside it.',
+            'Nothing on this staff record was saved. Close the form or fix the date and click Save again.'] },
   // v122 — a timesheet-entry account tried to save time it is not set up for
   { test: /not assigned to enter time|only enter time at your assigned house|cannot change a shift outside your assigned/i,
     title: 'This shift is outside your timesheet access',

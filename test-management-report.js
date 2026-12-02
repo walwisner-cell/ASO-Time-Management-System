@@ -1,0 +1,222 @@
+// Standalone test for the Management Report (v126). Like the other
+// standalone tests, it pulls the real functions straight out of the live HTML
+// file on every run, so it can never drift from what actually ships.
+process.env.TZ = 'America/New_York';
+const fs = require('fs');
+const path = require('path');
+const html = fs.readFileSync(path.join(__dirname, 'ASO_OT_SYSTEM_SQL.html'), 'utf8');
+
+function extractFunctions(names) {
+  const chunks = [];
+  for (const name of names) {
+    const m = html.match(new RegExp(`function ${name.replace('$', '\\$')}\\([^)]*\\)\\s*\\{`));
+    if (!m) throw new Error(`${name} not found in the live HTML file`);
+    let depth = 0, end = -1;
+    for (let i = m.index + m[0].length - 1; i < html.length; i++) {
+      if (html[i] === '{') depth++;
+      else if (html[i] === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
+    }
+    chunks.push(html.slice(m.index, end));
+  }
+  return chunks.join('\n\n');
+}
+function extractConst(startText, endText) {
+  const a = html.indexOf(startText), b = html.indexOf(endText, a);
+  if (a < 0 || b < 0) throw new Error(`${startText} not found in the live HTML file`);
+  return html.slice(a, b + endText.length);
+}
+{
+  const a = html.indexOf('const SHIFT_TYPES = ['), b = html.indexOf('\n', html.indexOf('const SHIFT_OTHER ='));
+  eval(html.slice(a, b).replace('const SHIFT_TYPES', 'global.SHIFT_TYPES').replace('const SHIFT_OTHER', 'global.SHIFT_OTHER'));
+}
+eval(extractConst('const MR_GROUPS = {', '\n};').replace('const MR_GROUPS', 'global.MR_GROUPS'));
+
+eval(extractFunctions([
+  'srLeaveOn', 'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex', 'getPeriodForDate', 'fmtPeriod',
+  'calcClockHours', 'clockEntryMissingMealBreak', 'shiftMissingMealBreak', 'getLocRate', 'getLocOTMult', 'shiftPayRate',
+  'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
+  'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice',
+  'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', '$fmt', 'esc',
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
+  'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
+]));
+global.ASO_LOGO = 'data:image/png;base64,';
+
+let passed = 0, failed = 0;
+function check(name, condition) {
+  if (condition) { passed++; console.log(`  ✓ ${name}`); }
+  else { failed++; console.log(`  ✗ ${name}`); }
+}
+const near = (a, b) => Math.abs(a - b) < 0.005;
+
+global.PAY_CONFIG = { anchorDate: '2026-09-27', periodDays: 14, otThreshold: 80, otByLocation: true, mealBreakThresholdHours: 5, officeBreakMin: 30 };
+global.LOCATIONS = ['Usene House', 'Gabriella House', 'Benjamin House', 'Atima House', 'Office'].map(name => ({ name, rate: 15, mult: 1.5 }));
+global.APPROVED_EXCEPTIONS = []; global.CLOCK_ENTRIES = []; global.CLOCK_BREAKS = []; global.LEAVE_REQUESTS = [];
+
+const S = (id, first, last, title, loc, extra) => Object.assign({ id, first, last, title, type: 'Full-Time', loc, rate: 15, status: 'Active', payType: 'hourly' }, extra || {});
+global.STAFF = [
+  S('S1', 'Nancy', 'Gbollie', 'DSP', 'Usene House'),
+  S('S2', 'Wadiyah', 'Campbell', 'DSP', 'Lead Staff'),           // home location where no shifts are worked
+  S('S3', 'Joseph', 'Kollie', 'DSP', 'Usene House'),             // splits his time between two houses
+  S('S4', 'Simeon', 'Barwu', 'DSP', 'Office'),                   // Office staff, even though the title is DSP
+  S('S5', 'Ribekia', 'Jenkins', 'Manager', 'Office'),
+  S('S6', 'Pat', 'Lead', 'Program Manager', 'Atima House'),      // in neither report
+  S('S7', 'Nancy', 'Gbollie', 'DSP', 'Usene House', { status: 'Inactive' }), // second record, same name
+  S('S8', 'Theo', 'Browne', 'Administrator', 'Office', { payType: 'salary' }),
+  S('S9', 'Zula', 'Robinson,', 'DSP', 'Office')
+];
+let n = 0;
+const hrs = (a, b) => { const [sh, sm] = a.split(':').map(Number); const [eh, em] = b.split(':').map(Number); let s = sh * 60 + sm, e = eh * 60 + em; if (e <= s) e += 1440; return (e - s) / 60; };
+const sh = (staff, date, location, start, end, extra) => Object.assign({ id: 'T' + (++n), staff, date, location, start, end, hours: hrs(start, end), source: 'manual', shiftStatus: 'active' }, extra || {});
+const days = (from, count) => Array.from({ length: count }, (_, i) => { const d = new Date(from + 'T12:00:00'); d.setDate(d.getDate() + i); return d.toISOString().slice(0, 10); });
+
+const shifts = [];
+// Nancy: 12 double shifts (16 h) at home in period 1 = 192 h; 6 in period 2 = 96 h.
+days('2026-09-27', 12).forEach(d => shifts.push(sh('S1', d, 'Usene House', '06:00', '22:00')));
+days('2026-10-11', 6).forEach(d => shifts.push(sh('S1', d, 'Usene House', '06:00', '22:00')));
+// Wadiyah: 8-hour shifts, 13 days in a row, at two houses, never at "Lead Staff" = 104 h in period 1.
+days('2026-09-28', 13).forEach((d, i) => shifts.push(sh('S2', d, i % 2 ? 'Benjamin House' : 'Gabriella House', '06:00', '14:00')));
+// Joseph: 6 x 8 h at Usene + 4 x 12 h at Gabriella = 96 h; one day of 25.5 h across both houses.
+days('2026-10-11', 6).forEach(d => shifts.push(sh('S3', d, 'Usene House', '06:00', '14:00')));
+days('2026-10-18', 4).forEach(d => shifts.push(sh('S3', d, 'Gabriella House', '19:00', '07:00')));
+shifts.push(sh('S3', '2026-10-17', 'Usene House', '06:00', '14:00'));
+shifts.push(sh('S3', '2026-10-17', 'Usene House', '14:00', '22:00'));      // 16 h at Usene …
+shifts.push(sh('S3', '2026-10-17', 'Gabriella House', '22:00', '07:30'));  // … plus 9.5 h = 25.5 h on 10/17
+// Office: Simeon weekday 9–5 with no break taken off (8 h), and one Saturday.
+days('2026-10-12', 5).forEach(d => shifts.push(sh('S4', d, 'Office', '09:00', '17:00')));
+shifts.push(sh('S4', '2026-10-17', 'Office', '09:00', '17:00'));
+// Simeon covers a house shift.
+shifts.push(sh('S4', '2026-10-18', 'Atima House', '06:00', '14:00'));
+// Ribekia weekday with the break already taken off.
+shifts.push(sh('S5', '2026-10-13', 'Office', '09:00', '17:00', { hours: 7.5, breakMin: 30 }));
+// Program manager at a house: in neither report.
+shifts.push(sh('S6', '2026-10-13', 'Atima House', '09:00', '17:00'));
+// Inactive duplicate record with hours.
+shifts.push(sh('S7', '2026-10-14', 'Usene House', '22:00', '06:00'));
+// Salaried administrator.
+shifts.push(sh('S8', '2026-10-14', 'Office', '08:00', '18:00', { hours: 9.5, breakMin: 30 }));
+// A shift at a location that is not on the Locations page, and a rejected one.
+shifts.push(sh('S9', '2026-10-15', 'Ofice', '09:00', '13:00'));
+shifts.push(sh('S1', '2026-10-24', 'Usene House', '06:00', '14:00', { shiftStatus: 'rejected', rejectedReason: 'Duplicate' }));
+// Outside the report dates: must be left out.
+shifts.push(sh('S1', '2026-10-25', 'Usene House', '06:00', '14:00'));
+global.SHIFTS = shifts;
+
+const all = computeShiftsWithOT();
+const locNames = LOCATIONS.map(l => l.name);
+const status = { final: true, short: 'FINAL', text: 'Final — payroll confirmed' };
+const periods = mrPeriodsEnding('2026-10-11', 2).map((p, i) => ({ ...p, status: i === 0 ? status : { final: false, short: 'DRAFT', text: 'Draft' } }));
+
+console.log('\nWho goes in which report:\n');
+check('a DSP at a house is in the DSP report', mrGroupOf(STAFF[0]) === 'dsp');
+check('a DSP whose home is "Lead Staff" is in the DSP report', mrGroupOf(STAFF[1]) === 'dsp');
+check('a DSP whose home is the Office is in the Office report', mrGroupOf(STAFF[3]) === 'office');
+check('a Manager at the Office is in the Office report', mrGroupOf(STAFF[4]) === 'office');
+check('a Program Manager based at a house is in neither report', mrGroupOf(STAFF[5]) === 'other');
+check('a blank job title counts as DSP (the Staff Register default)', mrGroupOf(S('X', 'A', 'B', '', 'Usene House')) === 'dsp');
+
+console.log('\nPay periods:\n');
+check('two periods ending with the one that starts 10/11, oldest first',
+  periods.length === 2 && periods[0].start === '2026-09-27' && periods[0].end === '2026-10-10' && periods[1].start === '2026-10-11' && periods[1].end === '2026-10-24');
+const one = mrPeriodsEnding('2026-11-08', 1)[0];
+check('a period across the November clock change still runs Sunday to Saturday (11/08 – 11/21)', one.start === '2026-11-08' && one.end === '2026-11-21');
+check('period label reads MM/DD – MM/DD/YYYY', periods[1].label === '10/11 – 10/24/2026');
+
+const D = mrBuildManagementReport('dsp', periods, all, STAFF, locNames);
+const O = mrBuildManagementReport('office', periods, all, STAFF, locNames);
+
+console.log('\nDSP report — totals agree with the timesheets:\n');
+const dspIds = new Set(STAFF.filter(s => mrGroupOf(s) === 'dsp').map(s => s.id));
+const inRange = all.filter(s => s.date >= '2026-09-27' && s.date <= '2026-10-24' && s.shiftStatus !== 'rejected' && dspIds.has(s.staff));
+check('only DSP staff with hours are listed (Nancy, Wadiyah, Joseph, and the second Nancy record)', D.persons.length === 4 && D.persons.every(a => dspIds.has(a.staff.id)));
+check('total hours = every DSP shift in the dates, rejected and later shifts left out', near(D.totals.hours, inRange.reduce((a, s) => a + s.hours, 0)));
+check('total overtime = the overtime the pay engine gives those shifts', near(D.totals.ot, inRange.reduce((a, s) => a + s.otHrs, 0)));
+check('regular + overtime = total hours', near(D.totals.reg + D.totals.ot, D.totals.hours));
+check('hours by location add up to the total', near(D.locations.reduce((a, l) => a + l.hours, 0), D.totals.hours));
+check('overtime by location adds up to the total', near(D.locations.reduce((a, l) => a + l.ot, 0), D.totals.ot));
+check('each person\'s period overtime adds up to their overtime', D.persons.every(a => near(a.per.reduce((s, c) => s + (c ? c.ot : 0), 0), a.ot)));
+check('the periods add up to the totals', near(D.periods.reduce((a, p) => a + p.hours, 0), D.totals.hours) && D.periods.reduce((a, p) => a + p.shifts, 0) === D.totals.shifts);
+check('the rejected shift is counted as rejected, not as hours', D.totals.rejected === 1);
+const nancy = D.persons.find(a => a.staff.id === 'S1');
+check('Nancy: 192 + 96 = 288 hours, 112 + 16 = 128 overtime', near(nancy.total, 288) && near(nancy.ot, 128));
+check('Nancy: 18 shifts of 16 hours or more', nancy.long16 === 18);
+check('Nancy: average per week = 288 / 4 weeks = 72', near(nancy.avgWeek, 72));
+check('double shifts are counted per period (12 and 6)', D.periods[0].doubles >= 12 && D.periods[1].doubles >= 6);
+
+console.log('\nThe overtime rule check:\n');
+const wad = D.persons.find(a => a.staff.id === 'S2');
+check('Wadiyah: 104 hours, all at other houses, no overtime paid (home-location rule)', near(wad.total, 104) && near(wad.awayHours, 104) && near(wad.ot, 0));
+check('Wadiyah: hours above 40 in a workweek counted per full week', near(wad.over40, Math.max(0, 48 - 40) + Math.max(0, 56 - 40)));
+check('Wadiyah: all of that is "not paid as overtime"', near(wad.gap, wad.over40) && wad.gapPeriods === 1);
+check('Wadiyah: overtime if every location counted = 104 − 80 = 24', near(wad.allLoc, 24));
+check('Nancy: 8 and 80 estimate takes the larger count in each period (112 over 80, then 48 over 8 a day)', near(nancy.e880, (192 - 80) + 6 * 8));
+const jos = D.persons.find(a => a.staff.id === 'S3');
+check('Joseph: home hours and hours away are split correctly', near(jos.homeHours, 6 * 8 + 16) && near(jos.awayHours, 4 * 12 + 9.5));
+check('the totals of the rule check are the sum of the people', near(D.totals.gap, D.persons.reduce((a, p) => a + p.gap, 0)) && near(D.totals.over40, D.persons.reduce((a, p) => a + p.over40, 0)));
+check('the 8 and 80 line is offered for 14-day pay periods', D.is14 === true);
+check('a finding states the rule gap in hours', D.findings.some(f => f.title === 'Overtime rule' && f.text.includes(mrH(D.totals.gap))));
+check('a legal review is the first action when hours above 40 were not paid as overtime', D.actions[0] && D.actions[0].type === 'Legal');
+
+console.log('\nLocations, fatigue and data issues:\n');
+check('Wadiyah is flagged: home location where no shifts are worked', D.homeless.length === 1 && D.homeless[0].staff.id === 'S2');
+check('…and that is an action for the HR Manager', D.actions.some(a => a.type === 'HR data' && a.action.includes('Wadiyah Campbell')));
+check('more than 24 hours on duty on 10/17 is found for Joseph (25.5 hrs)', D.fatigue.over24.some(x => x.name === 'Joseph Kollie' && x.date === '2026-10-17' && near(x.hours, 25.5)));
+check('13 days in a row is found for Wadiyah', D.fatigue.streaks.some(x => x.name === 'Wadiyah Campbell' && x.len === 13));
+check('a workweek of 60+ hours is found for Nancy (96 hrs)', D.fatigue.highWeeks.some(x => x.name === 'Nancy Gbollie' && near(x.hours, 96)));
+check('shifts longer than 16 hours are listed (none here: Nancy\'s are exactly 16)', D.fatigue.over16.length === 0);
+const iss = t => D.issues.find(i => i.what.startsWith(t));
+check('issue: inactive record with hours', !!iss('Staff record is Inactive'));
+check('issue: two staff records for one name', !!iss('More than one staff record') && iss('More than one staff record').where.includes('S1') && iss('More than one staff record').where.includes('S7'));
+check('issue: home location where no shifts are worked', !!iss('Home location where no shifts'));
+check('issue: pay period not confirmed for payroll', !!iss('Pay period not confirmed') && iss('Pay period not confirmed').where === '10/11 – 10/24/2026');
+check('issue: rejected shifts are noted as information', !!iss('Rejected shifts'));
+check('Usene House: no one from another location worked there', D.locations.find(l => l.name === 'Usene House').everVisited === false);
+check('Gabriella House: visiting staff are counted per period', D.locations.find(l => l.name === 'Gabriella House').per[0].visitors === 1 && D.locations.find(l => l.name === 'Gabriella House').per[1].visitors === 1);
+
+console.log('\nOffice report:\n');
+const offIds = new Set(STAFF.filter(s => mrGroupOf(s) === 'office').map(s => s.id));
+check('only Office staff are listed (Simeon, Ribekia, Theo, Zula)', O.persons.length === 4 && O.persons.every(a => offIds.has(a.staff.id)));
+check('no house staff hours leak into the Office report', !O.persons.some(a => dspIds.has(a.staff.id)));
+check('Simeon\'s house shift shows as hours at another location', near(O.persons.find(a => a.staff.id === 'S4').awayHours, 8));
+const oi = t => O.issues.find(i => i.what.startsWith(t));
+check('issue: Office weekday shifts with no break taken off (Simeon\'s 5 weekdays, not Saturday, not Ribekia)', !!oi('Office weekday shifts') && oi('Office weekday shifts').where.startsWith('5 shifts') && !oi('Office weekday shifts').where.includes('Ribekia'));
+check('issue: salaried staff are named and left out of the rule check', !!oi('Marked as paid a fixed salary') && near(O.persons.find(a => a.staff.id === 'S8').gap, 0));
+check('issue: a shift at a location not on the Locations page ("Ofice")', !!oi('Shifts at a location that is not on the Locations page'));
+check('issue: name with extra characters ("Robinson,")', !!oi('Name has extra characters'));
+
+check('no staffing advice for a house where an Office person only covered a shift', !O.actions.some(a => a.type === 'Staffing' && a.action.includes('Atima House')));
+
+console.log('\nWith all locations combined (Pay Period Setup switch off):\n');
+global.PAY_CONFIG = { ...PAY_CONFIG, otByLocation: false };
+const D2 = mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames);
+const wad2 = D2.persons.find(a => a.staff.id === 'S2');
+check('Wadiyah is then paid 24 overtime hours', near(wad2.ot, 24));
+check('the "if every location counted" line is not needed', D2.homeFirst === false);
+global.PAY_CONFIG = { ...PAY_CONFIG, otByLocation: true };
+
+console.log('\nOn paper:\n');
+const htmlOut = mrReportHtml(D, { showPay: true, appendix: true }, { generatedAt: '12/02/2026, 11:45 AM', generatedBy: 'Admin', rangeText: '09/27/2026 – 10/24/2026' });
+check('six pages: summary, hours, rule check, locations and fatigue, issues, each person', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
+check('no "undefined" or "NaN" anywhere in the report', !/undefined|NaN/.test(htmlOut));
+check('the group, the dates and the rule are printed', htmlOut.includes('DSP staff — houses') && htmlOut.includes('09/27/2026 – 10/24/2026') && htmlOut.includes(otRuleText()));
+check('overtime pay is shown when asked', htmlOut.includes('Overtime pay'));
+const noPay = mrReportHtml(D, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
+check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 5);
+{
+  const evil = S('S10', '<b>x', 'y', 'DSP', 'Office');
+  global.SHIFTS = SHIFTS.concat([sh('S10', '2026-10-13', 'Office', '09:00', '13:00')]);
+  const out = mrReportHtml(mrBuildManagementReport('office', periods, computeShiftsWithOT(), STAFF.concat([evil]), locNames), { showPay: false, appendix: true }, { generatedAt: '', generatedBy: '', rangeText: '' });
+  check('names are escaped on paper', out.includes('&lt;b&gt;x') && !out.includes('<b>x'));
+  global.SHIFTS = shifts;
+}
+
+{
+  const long = mrPeriodsEnding('2026-11-08', 13);
+  const L = mrBuildManagementReport('dsp', long, all, STAFF, locNames);
+  const out = mrReportHtml(L, { showPay: false, appendix: true }, { generatedAt: '', generatedBy: '', rangeText: '' });
+  check('13 pay periods: the tables show totals only (no per-period columns) and nothing is undefined', !out.includes('<th class="sr-num">10/11 – 10/24/2026</th>') && out.includes('the CSV has every period') && !/undefined|NaN/.test(out));
+  check('13 pay periods: the 2-period hours plus the one later shift (10/25, 8 hrs)', near(L.totals.hours, D.totals.hours + 8));
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

@@ -33,6 +33,9 @@ const shift = (id, staff, location, date = '2026-05-12') => ({ id, staff, date, 
     let db = (await request('GET', '/api/db/load', { cookie: admin })).body;
     db.LOCATIONS = [loc('L1', 'House A'), loc('L2', 'House B'), loc('L3', 'House C')];
     db.STAFF = [mk('S1', 'Ann', 'House A'), mk('S2', 'Bob', 'House B'), mk('S3', 'Cy', 'House C'), mk('S4', 'Di', 'House A')];
+    // v127 — W-4 details and dated history are kept on the staff record
+    Object.assign(db.STAFF[0], { filingStatus: 'mfj', w4Step3: 2000, rateHistory: [{ rate: 18, effectiveFrom: '2000-01-01' }, { rate: 20, effectiveFrom: '2026-05-10' }],
+      locHistory: [{ loc: 'House B', effectiveFrom: '2000-01-01' }, { loc: 'House A', effectiveFrom: '2026-05-10' }] });
     db.SHIFTS = [shift('X1', 'S1', 'House A'), shift('X2', 'S2', 'House B'), shift('X3', 'S3', 'House C')];
     db.USERS = [...db.USERS, { id: 'U10', username: 'mgr', password: 'managerpass1', name: 'Mgr', role: 'Entry Clerk' }];
     // role must exist before the user is saved
@@ -59,6 +62,8 @@ const shift = (id, staff, location, date = '2026-05-12') => ({ id, staff, date, 
     check('sees only House A staff + Cy', JSON.stringify(ids) === JSON.stringify(['S1', 'S3', 'S4']));
     check('does not see Bob or his shift', !JSON.stringify(l).includes('S2') && !JSON.stringify(l).includes('"X2"'));
     check('pay rates are stripped', l.STAFF.every(s => s.rate === 0) && l.LOCATIONS.every(x => x.rate === 0));
+    check('pay rate history and W-4 details are stripped too; location history is kept',
+      l.STAFF.every(s => s.rateHistory === undefined && s.filingStatus === undefined && s.w4Step3 === undefined) && (l.STAFF.find(s => s.id === 'S1').locHistory || []).length === 2);
     check('no users / payroll / audit leaked', l.USERS.length === 0 && l.PAYROLL_RECORDS.length === 0 && l.AUDIT_LOG.length === 0);
     check('other endpoints are closed (export / backups / payroll)',
       (await request('GET', '/api/db/export', { cookie: mgr })).status === 403 &&

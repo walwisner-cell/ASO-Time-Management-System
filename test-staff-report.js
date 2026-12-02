@@ -37,7 +37,7 @@ eval(extractFunctions([
   'srLeaveOn',
   'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex', 'getPeriodForDate', 'fmtPeriod', 'getPeriodLabel',
   'calcClockHours', 'clockEntryMissingMealBreak', 'shiftMissingMealBreak', 'getLocRate', 'getLocOTMult', 'shiftPayRate',
-  'otByLocationOn', 'otRuleText', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'srOtherHousesText', 'srHoursTile', 'srMainHouse', 'srRegOtTiles', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
+  'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'srOtherHousesText', 'srHoursTile', 'srMainHouse', 'srRegOtTiles', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srLeaveLabel', 'srWeekLines', 'srSourceLabel', 'srHouseCrossover', 'srBuildHouseDays'
 ]));
 
@@ -226,13 +226,13 @@ check('sheet totals: 88 regular + 8.5 overtime', near(pFull.totals.reg, 88) && n
 check('gross pay by hand: 80 x $14 + 8.5 x $21 + 8 x $13.50 (William House rate) = $1,406.50', near(pFull.totals.gross, 1406.5));
 check('what all houses combined would give is kept for the cross-check (16.5), not paid', near(pFull.totals.otCombined, 16.5));
 const pTxt = pFull.notes.map(x => x.text).join('\n');
-check('the review list states the per-house rule against the combined figure', /Assigned-house overtime: 96\.50 hrs were worked across 2 houses.*8\.50 overtime hrs are paid.*16\.50 overtime hrs/.test(pTxt));
+check('the review list states the per-location rule against the combined figure', /Assigned-location overtime: 96\.50 hrs were worked across 2 locations.*8\.50 overtime hrs are paid.*16\.50 overtime hrs/.test(pTxt));
 check('William-only sheet: 8 hrs, no overtime', near(pWil.totals.hours, 8) && near(pWil.totals.ot, 0));
 check('William-only sheet states the 88.5 hrs at Gabriella (the other house), with its 8.5 OT', pWil.otherHouses.length === 1 && pWil.otherHouses[0].name === 'Gabriella House' && near(pWil.otherHouses[0].hours, 88.5) && near(pWil.otherHouses[0].ot, 8.5));
-check('Gabriella-only sheet states the 8 hrs at William House and the assigned-house rule', (t => t && /William House: 8\.00 hrs \(1 shift\)/.test(t.items.join()) && /only after 80 hrs at the assigned house/.test(t.tail))(srOtherHousesText(pGab)));
+check('Gabriella-only sheet states the 8 hrs at William House and the assigned-location rule', (t => t && /William House: 8\.00 hrs \(1 shift\)/.test(t.items.join()) && /only after 80 hrs at the assigned location/.test(t.tail))(srOtherHousesText(pGab)));
 check('the full sheet states the hours at the other house (not the home house)', (t => t && t.items.length === 1 && /^William House: 8\.00/.test(t.items[0]))(srOtherHousesText(pFull)));
 check('someone who worked at one house only gets no other-houses line', srOtherHousesText(srBuildStaffReport(STAFF[1], '2026-09-26', '2026-10-09', ph)) === null);
-check('the rule text on the tiles says "at home house"', otRuleText(true) === 'after 80 hrs at home house');
+check('the rule text on the tiles says "at home location"', otRuleText(true) === 'after 80 hrs at home location');
 {
   // Home first, then anywhere: once 80 hrs are reached at the home house,
   // later hours at another house are overtime, paid at the HOME house rate x its multiplier.
