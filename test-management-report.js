@@ -46,7 +46,7 @@ eval(extractFunctions([
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice',
   'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', '$fmt', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrLateness', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
   'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
 ]));
 global.ASO_LOGO = 'data:image/png;base64,';
@@ -265,6 +265,23 @@ check('durations read plainly', mrDur(25) === '25 min' && mrDur(150) === '2 h 30
   ];
   const R = mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames);
   const L = R.late;
+  // Who covered (v131): run again with other staff at the houses.
+  global.STAFF = STAFF.concat([S('C1', 'Cora', 'Cover', 'DSP', 'Atima House'), S('C2', 'Dan', 'Double', 'DSP', 'Atima House'), S('C3', 'Ned', 'Night', 'DSP', 'Usene House')]);
+  global.SHIFTS = SHIFTS.concat([
+    sh('C1', '2026-10-11', 'Atima House', '22:00', '06:30'),   // stays 30 min past 6 AM on 10/12: covers Lea's 20 minutes
+    sh('C2', '2026-10-15', 'Atima House', '14:00', '06:00'),   // double: on duty when Lea is late at 10 PM on 10/15
+    sh('C3', '2026-10-17', 'Usene House', '22:00', '07:00')    // stays to 7 AM on 10/18: covers 60 of Lea's 90 minutes
+  ]);
+  const L2 = mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames).late;
+  const it = d => L2.items.find(x => x.date === d);
+  check('who covered: Cora Cover stayed until 6:30 AM and covered all 20 minutes; no gap', it('2026-10-12').coveredBy.length === 1 && it('2026-10-12').coveredBy[0].name === 'Cora Cover' && it('2026-10-12').coveredMin === 20 && it('2026-10-12').emptyMin === 0);
+  check('who covered: nobody at the house for the 15 minutes on 10/14', it('2026-10-14').coveredBy.length === 0 && it('2026-10-14').onDuty.length === 0 && it('2026-10-14').emptyMin === 15);
+  check('who covered: Dan Double on a double shift is "also on duty", not a stay-over; no gap', it('2026-10-15').coveredBy.length === 0 && it('2026-10-15').onDuty[0].name === 'Dan Double' && it('2026-10-15').emptyMin === 0);
+  check('who covered: Ned Night stayed until 7:00 AM, 60 of 90 minutes; 30 minutes with no one', it('2026-10-18').coveredBy[0].name === 'Ned Night' && it('2026-10-18').coveredMin === 60 && it('2026-10-18').emptyMin === 30);
+  check('totals: 80 minutes covered by staying over, 45 minutes with no one, in 2 late starts', L2.coveredMin === 80 && L2.emptyMin === 45 && L2.noCover === 2);
+  check('the "Who covered" table: Ned Night 60 min, Cora Cover 20 min', L2.coverers.map(c => c.name + ' ' + c.minutes).join(',') === 'Ned Night 60,Cora Cover 20');
+  check('the line on the page reads plainly', mrCoverPlain(it('2026-10-18')) === 'Ned Night stayed until 7:00 AM (60 min)' && mrCoverText(it('2026-10-14')).includes('no one recorded at the house for 15 min'));
+  global.STAFF = STAFF.filter(s => !['C1', 'C2', 'C3'].includes(s.id)); global.SHIFTS = SHIFTS.filter(s => !['C1', 'C2', 'C3'].includes(s.staff));
   check('four late starts are found (20 min, 15 min, 1 h, 1 h 30 min)', L.total === 4 && L.items.map(x => x.minutes).sort((a, b) => a - b).join() === '15,20,60,90');
   check('total time late = 3 h 05 min', L.minutes === 185 && mrDur(L.minutes) === '3 h 05 min');
   check('by house: Atima House 3, Usene House 1', L.byHouse.find(b => b.house === 'Atima House').count === 3 && L.byHouse.find(b => b.house === 'Usene House').count === 1);
@@ -276,6 +293,35 @@ check('durations read plainly', mrDur(25) === '25 min' && mrDur(150) === '2 h 30
   const out = mrReportHtml(R, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
   check('the lateness page lists each house by day with the names', out.includes('Atima House — late starts by day') && out.includes('Usene House — late starts by day') && out.includes('Lea Late'));
   global.SHIFTS = keep; global.STAFF = STAFF.filter(s => s.id !== 'L1' && s.id !== 'L2');
+}
+
+
+console.log('\nAccuracy details (v132):\n');
+{
+  const keep = global.SHIFTS, keepS = global.STAFF;
+  global.STAFF = keepS.concat([S('A1', 'Ann', 'Across', 'DSP', 'Atima House'), S('A2', 'Pat', 'Part', 'DSP', 'Atima House')]);
+  global.SHIFTS = [];
+  // Ann works 10/05 to 10/14 every day: 10 days in a row across the 10/11 pay period change.
+  days('2026-10-05', 10).forEach(d => SHIFTS.push(sh('A1', d, 'Atima House', '06:00', '14:00')));
+  // Pat: a 10 AM – 2 PM partial shift (4 h "late", not a standard shift) and a 1st shift 2 h 30 min late (standard, no check mark).
+  SHIFTS.push(sh('A2', '2026-10-06', 'Atima House', '10:00', '14:00'));
+  SHIFTS.push(sh('A2', '2026-10-07', 'Usene House', '08:30', '14:00'));   // nobody else at Usene: a real gap, not a planned partial shift
+  const R = mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames);
+  check('days in a row are counted across pay periods (10 days, 10/05 – 10/14)', R.fatigue.streaks.some(x => x.name === 'Ann Across' && x.len === 10 && x.start === '2026-10-05' && x.end === '2026-10-14'));
+  const pp = R.late.items.filter(x => x.name === 'Pat Part');
+  check('a 10 AM – 2 PM partial shift while another staff covered the house is counted late and marked "check"', pp.some(x => x.date === '2026-10-06' && x.minutes === 240 && x.check === true));
+  check('a late start with no one at the house is NOT marked "check" (it was a real gap)', pp.some(x => x.date === '2026-10-07' && x.check === false && x.emptyMin === 150));
+  check('the page shows the check mark', mrReportHtml(R, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' }).includes('check — may be a planned partial shift'));
+  global.SHIFTS = keep; global.STAFF = keepS;
+}
+{
+  // 8 and 80: a 10 PM – 8 AM shift is 2 hours on its start day and 8 on the next (calendar days), so no daily overtime.
+  const r = { rows: [{ date: '2026-10-12', start: '22:00', hours: 10, rejected: false }], weeks: [], payType: 'hourly', totals: { hours: 10, ot: 0, otCombined: 0 } };
+  const c = mrCompliance(r);
+  check('8 and 80 splits an overnight shift at midnight (10 PM – 8 AM: 2 h + 8 h, no daily overtime)', c.e880 === 0);
+  check('the over-24-hours check still uses the start date (the system\'s own rule)', c.byDay['2026-10-12'] === 10);
+  const r2 = { rows: [{ date: '2026-10-12', start: '06:00', hours: 16, rejected: false }], weeks: [], payType: 'hourly', totals: { hours: 16, ot: 0, otCombined: 0 } };
+  check('8 and 80: a 6 AM – 10 PM double gives 8 hours over 8 in the day', mrCompliance(r2).e880 === 8);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

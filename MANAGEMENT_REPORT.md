@@ -44,7 +44,13 @@ House shifts start every 8 hours: 6:00 AM, 2:00 PM and 10:00 PM. A shift that st
 - **Not counted:** Office shifts (normal office hours), rejected shifts, and a shift that carries straight on from the same person's previous shift (within 30 minutes, for example the second half of a double).
 - A start that is hours after a shift start (for example 9:00 AM or 5:00 PM) is listed with how many hours late it is. The Shift column shows "Other" for these, so a planned partial shift can be told apart from a late arrival when the entry is checked.
 - The times are the ones on the signed time log sheets. If a sheet shows the planned start instead of the real arrival, the lateness can't be seen. Before any discipline, check the times against the ADP punches (ADP Timecard Match, Late Relief tab) and ASO's attendance policy. How many late starts lead to a warning is a management decision.
-- You can switch this page off with "Lateness by house". The CSV has every late start, with the house, date, name, the start it should have been, the start recorded, and the minutes late.
+- **Check mark.** A start 2 hours or more late on a shift that is not a standard 1st, 2nd, 3rd or double shift (for example 10:00 AM to 2:00 PM) is still counted. But if other staff already on duty covered the house at that time (nobody had to stay over and the house was never empty), it is marked "check — may be a planned partial shift". On the 09/27 – 11/21 timesheets, 4 of the 108 late starts are marked this way.
+- **Who covered.** For each late start, the report shows who covered the time between the shift start and the late arrival:
+  - **stayed until**: staff from the previous shift at that house who stayed past the shift start until about when the late staff arrived (up to an hour after), with how long they covered. For example, "Vamuyah Sherif stayed until 8:32 AM (2 h 32 min)".
+  - **also on duty**: anyone else working at the house at the time, such as someone on a double shift or the second staff on the shift.
+  - **no one recorded at the house**: minutes when the time log sheets show nobody at the house. In a group home this is the most important line to look at.
+  The page also shows the time covered by staff staying over and the time with no one recorded, for each house, and a "Who covered" table: who stayed over, for whom, how many times and for how long. Cover is worked out from everyone's shifts, so Office staff covering at a house are included.
+- You can switch this page off with "Lateness by house". The CSV has every late start, with the house, date, name, the start it should have been, the start recorded, the minutes late, who covered, the minutes covered by staff staying over, and the minutes with no one recorded. It also has the "Who covered" table.
 
 ## Where the numbers come from
 
@@ -74,8 +80,7 @@ When the report covers more than six pay periods, the tables show totals only, s
 ## What it does not do
 
 - It does not compare with ADP. Use ADP Timecard Match for that.
-- Runs of days in a row are counted within each pay period, so a run that crosses from one period into the next is counted as two shorter runs.
-- The 8 and 80 figure is an estimate. It counts each shift on the day it started.
+- The 8 and 80 figure is an estimate. Workdays are calendar days, and an overnight shift is split at midnight.
 - The OLTL Community Program and the Day Program appear only if their time is entered in the Time System.
 
 ## Removed in v130
@@ -89,10 +94,11 @@ I loaded the four confirmed pay periods from 09/27/2026 to 11/21/2026 (all 1,325
 - every person's total hours and overtime in every pay period matched;
 - the DSP report and the Office report matched the PDF totals for every pay period;
 - every house total matched the House Time Reports;
-- the hours above 40 in a workweek not paid as overtime matched the "Overtime cross-check" notes printed on the timesheets.
+- the hours above 40 in a workweek not paid as overtime matched the "Overtime cross-check" notes printed on the timesheets;
+- I went through all 108 late starts one by one: the shift start each one was measured from, who stayed over, who else was on duty, and any time with no one recorded at the house.
 
 That check used ASO's real staff data, so it is not part of the files in this update. The automated tests below use made-up staff.
 
 ## Tests
 
-`node test-management-report.js` runs 90 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.
+`node test-management-report.js` runs 104 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.
