@@ -35,6 +35,10 @@ eval(extractConst('const MR_GROUPS = {', '\n};').replace('const MR_GROUPS', 'glo
   eval(html.slice(a, b).replace('const MR_SHIFT_STARTS', 'global.MR_SHIFT_STARTS').replace('const MR_LATE_MIN', 'global.MR_LATE_MIN').replace('const MR_LATE_CONT', 'global.MR_LATE_CONT'));
 }
 {
+  const a = html.indexOf('const MR_SLOTS'), b = html.indexOf('\n', a);
+  eval(html.slice(a, b).replace('const MR_SLOTS', 'global.MR_SLOTS'));
+}
+{
   const a = html.indexOf('const MR_BLUE'), b = html.indexOf('\n', a);
   eval(html.slice(a, b).replace('const MR_BLUE', 'global.MR_BLUE').replace(', MR_GREY', '; global.MR_GREY').replace(', MR_INK', '; global.MR_INK').replace(', MR_DIM', '; global.MR_DIM'));
 }
@@ -46,7 +50,7 @@ eval(extractFunctions([
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice',
   'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', '$fmt', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
   'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
 ]));
 global.ASO_LOGO = 'data:image/png;base64,';
@@ -205,7 +209,7 @@ global.PAY_CONFIG = { ...PAY_CONFIG, otByLocation: true };
 
 console.log('\nOn paper:\n');
 const htmlOut = mrReportHtml(D, { showPay: true, appendix: true }, { generatedAt: '12/02/2026, 11:45 AM', generatedBy: 'Admin', rangeText: '09/27/2026 – 10/24/2026' });
-check('seven pages: summary, charts, hours, rule check, locations and fatigue, lateness, each person (no issues and actions page)', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 7 && !htmlOut.includes('Recommended actions') && !htmlOut.includes('Data and system issues'));
+check('eight pages: summary, charts, hours, staffing, rule check, locations and fatigue, lateness, each person (no issues and actions page)', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 8 && !htmlOut.includes('Recommended actions') && !htmlOut.includes('Data and system issues'));
 check('no "undefined" or "NaN" anywhere in the report', !/undefined|NaN/.test(htmlOut));
 check('the group, the dates and the rule are printed', htmlOut.includes('DSP staff — houses') && htmlOut.includes('09/27/2026 – 10/24/2026') && htmlOut.includes(otRuleText()));
 check('overtime pay is shown when asked', htmlOut.includes('Overtime pay'));
@@ -217,9 +221,9 @@ check('a chart bar is as long as its number (largest = full width, half = half)'
 check('a chart with only zeros draws no bars and no NaN', (() => { const c = mrChartH('t', [{ label: 'a', value: 0, text: '0' }]); return !/NaN/.test(c) && /width="0\.0"/.test(c); })());
 check('the blue bar is the one the chart is about (overtime paid)', /Paid \(current rule\)[\s\S]*?fill="#0b5fa8"/.test(htmlOut));
 const noPay = mrReportHtml(D, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
-check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
+check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 7);
 const noLate = mrReportHtml(D, { showPay: false, appendix: false, late: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
-check('no lateness page when that box is off', !noLate.includes('Lateness by house') && (noLate.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 5);
+check('no lateness page when that box is off', !noLate.includes('Lateness by house') && (noLate.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
 {
   const evil = S('S10', '<b>x', 'y', 'DSP', 'Office');
   global.SHIFTS = SHIFTS.concat([sh('S10', '2026-10-13', 'Office', '09:00', '13:00')]);
@@ -322,6 +326,47 @@ console.log('\nAccuracy details (v132):\n');
   check('the over-24-hours check still uses the start date (the system\'s own rule)', c.byDay['2026-10-12'] === 10);
   const r2 = { rows: [{ date: '2026-10-12', start: '06:00', hours: 16, rejected: false }], weeks: [], payType: 'hourly', totals: { hours: 16, ot: 0, otCombined: 0 } };
   check('8 and 80: a 6 AM – 10 PM double gives 8 hours over 8 in the day', mrCompliance(r2).e880 === 8);
+}
+
+
+console.log('\nStaffing against allocation (v133):\n');
+check('Usene, Serah, Atima: 2 / 2 / 1 = 40 hours a day', ['Usene House', 'Serah House', 'Atima House'].every(n => locShiftStaff({ name: n }).join() === '2,2,1'));
+check('Benjamin, Gabriella, William: 1 / 1 / 1 = 24 hours a day', ['Benjamin House', 'Gabriella House', 'William House'].every(n => locShiftStaff({ name: n }).join() === '1,1,1'));
+check('the Office and Lead Staff are not allocated', locShiftStaff({ name: 'Office' }).join() === '0,0,0' && locShiftStaff({ name: 'Lead Staff' }).join() === '0,0,0');
+check('a value saved on the Locations page wins over the standard', locShiftStaff({ name: 'Usene House', shiftStaff: [3, 2, 1] }).join() === '3,2,1');
+{
+  const keepS = global.STAFF, keepSh = global.SHIFTS, keepL = global.LOCATIONS;
+  global.LOCATIONS = [{ name: 'Usene House', rate: 15, mult: 1.5 }, { name: 'William House', rate: 15, mult: 1.5 }, { name: 'Office', rate: 15, mult: 1.5 }];
+  global.STAFF = [S('U1', 'Uma', 'One', 'DSP', 'Usene House'), S('U2', 'Ula', 'Two', 'DSP', 'Usene House'), S('U3', 'Uri', 'Three', 'DSP', 'Usene House'), S('U4', 'Una', 'Four', 'DSP', 'Usene House'), S('U5', 'Ugo', 'Five', 'DSP', 'Usene House'), S('W1', 'Will', 'Solo', 'DSP', 'William House')];
+  global.SHIFTS = [];
+  const per1 = mrPeriodsEnding('2026-09-27', 1);   // 09/27 – 10/10, 14 days
+  days('2026-09-27', 14).forEach(d => {
+    SHIFTS.push(sh('U1', d, 'Usene House', '06:00', '14:00'), sh('U2', d, 'Usene House', '06:00', '14:00'), sh('U3', d, 'Usene House', '14:00', '22:00'), sh('U4', d, 'Usene House', '14:00', '22:00'), sh('U5', d, 'Usene House', '22:00', '06:00'));
+    if (d !== '2026-10-03') SHIFTS.push(sh('W1', d, 'William House', '06:00', '06:00'));   // 24 h a day (start = end means a full day)
+  });
+  // Usene on 10/05: the 2nd 1st-shift staff only from 8 AM (2 hours short), and nobody on 10/06 2nd shift after 8 PM (2 staff x 2 h = 4 h short)
+  SHIFTS.find(x => x.staff === 'U2' && x.date === '2026-10-05').start = '08:00';
+  SHIFTS.filter(x => (x.staff === 'U3' || x.staff === 'U4') && x.date === '2026-10-06').forEach(x => { x.end = '20:00'; });
+  const SF = mrStaffing(per1, computeShiftsWithOT(), LOCATIONS);
+  const U = SF.find(x => x.house === 'Usene House'), W = SF.find(x => x.house === 'William House');
+  check('Usene House: 560 hours allocated in a 14-day pay period', U && near(U.alloc, 560));
+  check('William House: 336 hours allocated', W && near(W.alloc, 336));
+  check('the Office is not in the staffing table', !SF.some(x => x.house === 'Office'));
+  check('Usene: 6 staff-hours short (2 h on 10/05 1st shift, 4 h on 10/06 2nd shift)', near(U.short, 6) && U.shortSlots.length === 2);
+  check('Usene: worked = 560 − 6 = 554', near(U.worked, 554));
+  check('the short shift lists who was on duty and the fewest on duty', U.shortSlots.some(x => x.date === '2026-10-05' && x.slot === '1st shift' && x.low === 1 && x.who.includes('Uma One')) && U.shortSlots.some(x => x.date === '2026-10-06' && x.slot === '2nd shift' && x.low === 0));
+  check('William: a day with no one is 24 staff-hours short (3 shifts)', near(W.short, 24) && W.shortSlots.filter(x => x.date === '2026-10-03').length === 3);
+  const R = mrBuildManagementReport('dsp', per1.map(p => ({ ...p, status: null })), computeShiftsWithOT(), STAFF, LOCATIONS.map(l => l.name));
+  const out = mrReportHtml(R, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
+  check('the house hours page is in the DSP report', out.includes('House hours against allocation</div>'));
+  check('the page has only house hours: no shift-by-shift list and no empty-shift note', !out.includes('Shifts short of staff') && !out.includes('Whole shifts with no one recorded'));
+  check('the table columns are House, Staff per shift, Allocated, Worked, Short, Over, Difference', out.includes('<th>House</th><th class="sr-num">Staff per shift</th><th class="sr-num">Allocated</th><th class="sr-num">Worked</th><th class="sr-num">Short</th><th class="sr-num">Over</th><th class="sr-num">Difference</th>'));
+  check('Usene row: 560.00 allocated, 554.00 worked, difference −6.00', /Usene House<\/b><\/td><td class="sr-num">2 \/ 2 \/ 1[^]*?560\.00[^]*?554\.00[^]*?−6\.00/.test(out));
+  check('the total row shows the difference for all houses (−30.00)', /ALL HOUSES<\/td><td class="sr-num">896\.00<\/td><td class="sr-num">866\.00<\/td>[^]*?−30\.00/.test(out));
+  check('a House hours finding is in the summary', R.findings.some(f => f.title === 'House hours' && f.text.includes('896.00') && f.text.includes('866.00') && f.text.includes('−30.00')));
+  check('no house hours page when its box is off', !mrReportHtml(R, { showPay: false, appendix: false, staffing: false }, { generatedAt: '', generatedBy: '', rangeText: '' }).includes('House hours against allocation</div>'));
+  check('the Office report has no staffing page', mrBuildManagementReport('office', per1, computeShiftsWithOT(), STAFF, LOCATIONS.map(l => l.name)).staffing.length === 0);
+  global.STAFF = keepS; global.SHIFTS = keepSh; global.LOCATIONS = keepL;
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

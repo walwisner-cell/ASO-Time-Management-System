@@ -22,6 +22,7 @@ const cases = [
   ['Usene House is at its staffing limit (3/3)', 'This location is at its staffing limit'],
   ['A reason is required (at least 3 characters)', 'A reason is needed'],
   ['Pay rate must be 0 to 500', 'A number is outside the allowed range'],
+  ['Staff per shift must be 0 to 20 (whole numbers)', 'A number is outside the allowed range'],
   ['Meal break threshold must be 0 or greater', 'A number is outside the allowed range'],
   ['Nothing to print yet — pick a pay period that has hours', 'Nothing to work with yet'],
   ['Invalid backup file', 'The file could not be used'],

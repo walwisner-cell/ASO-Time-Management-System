@@ -2426,6 +2426,7 @@
           <div class="sr-opts">
             <label id="mr-opt-pay-wrap"><input type="checkbox" id="mr-opt-pay" onchange="mrGenerate()"> Include overtime pay amounts</label>
             <label><input type="checkbox" id="mr-opt-charts" checked onchange="mrGenerate()"> Charts</label>
+            <label><input type="checkbox" id="mr-opt-staffing" checked onchange="mrGenerate()"> House hours against allocation</label>
             <label><input type="checkbox" id="mr-opt-late" checked onchange="mrGenerate()"> Lateness by house (15+ minutes after 6 AM, 2 PM or 10 PM)</label>
             <label><input type="checkbox" id="mr-opt-appendix" checked onchange="mrGenerate()"> Add each person's totals (last page)</label>
           </div>
@@ -2946,6 +2947,7 @@
             <div class="form-field"><label>Hourly Rate ($/hr)</label><input type="number" id="loc-rate-input" step="0.25" placeholder="12.00"></div>
             <div class="form-field"><label>OT Multiplier</label><input type="number" id="loc-mult-input" step="0.5" value="1.5"></div>
             <div class="form-field"><label>Max Staff / Shift</label><input type="number" id="loc-maxstaff-input" min="0" max="100" step="1" placeholder="0 = no limit"></div>
+            <div class="form-field"><label>Staff per shift (1st / 2nd / 3rd)</label><div style="display:flex;gap:6px"><input type="number" id="loc-ss1-input" min="0" max="20" step="1" placeholder="1st" style="width:33%"><input type="number" id="loc-ss2-input" min="0" max="20" step="1" placeholder="2nd" style="width:33%"><input type="number" id="loc-ss3-input" min="0" max="20" step="1" placeholder="3rd" style="width:33%"></div></div>
             <div class="form-field"><label>Notes</label><input type="text" id="loc-note-input" placeholder="Standard"></div>
           </div>
           <button class="btn btn-primary" style="margin-top:14px" onclick="addLocation()">+ Add Location</button>
@@ -3951,6 +3953,8 @@
     <div class="form-grid" style="margin-bottom:20px">
       <div class="form-field"><label>Location Name</label><input type="text" id="loc-edit-name" style="width:100%"></div>
       <div class="form-field"><label>Max Staff / Shift</label><input type="number" id="loc-edit-maxstaff" min="0" max="100" step="1" style="width:100%" placeholder="0 = no limit"></div>
+      <div class="form-field" style="grid-column:1/-1"><label>Staff per shift — allocation (1st 6 AM–2 PM / 2nd 2 PM–10 PM / 3rd 10 PM–6 AM)</label>
+        <div style="display:flex;gap:8px;align-items:center"><input type="number" id="loc-edit-ss1" min="0" max="20" step="1" style="width:80px" oninput="locShiftStaffHint()"><input type="number" id="loc-edit-ss2" min="0" max="20" step="1" style="width:80px" oninput="locShiftStaffHint()"><input type="number" id="loc-edit-ss3" min="0" max="20" step="1" style="width:80px" oninput="locShiftStaffHint()"><span id="loc-edit-ss-hint" style="font-size:12px;color:var(--text3)"></span></div></div>
       <div class="form-field"><label>Notes</label><input type="text" id="loc-edit-notes" style="width:100%"></div>
     </div>
 
@@ -9742,8 +9746,14 @@ function saveEditStaff() {
 // ──────────────────────────────────────────────────────────
 // LOCATIONS
 // ──────────────────────────────────────────────────────────
+// v133 — live total under "Staff per shift" on the Edit Location form.
+function locShiftStaffHint() {
+  const v = ['loc-edit-ss1', 'loc-edit-ss2', 'loc-edit-ss3'].map(id => parseInt(document.getElementById(id).value || '0', 10) || 0);
+  const day = v.reduce((a, x) => a + x, 0) * 8;
+  document.getElementById('loc-edit-ss-hint').textContent = day ? `= ${day} hours a day, ${day * PAY_CONFIG.periodDays} per pay period` : 'Not allocated (no allocated hours)';
+}
 function renderLocationsPage() {
-  let html = '<table><thead><tr><th>#</th><th>Location Name</th><th>Rate ($/hr)</th><th>OT Multiplier</th><th>OT Rate</th><th>Max Staff</th><th>Notes</th><th></th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>#</th><th>Location Name</th><th>Rate ($/hr)</th><th>OT Multiplier</th><th>OT Rate</th><th>Max Staff</th><th>Staff per shift</th><th>Notes</th><th></th></tr></thead><tbody>';
   LOCATIONS.forEach((l, i) => {
     const hasHistory = l.rateHistory && l.rateHistory.length > 1;
     html += `<tr>
@@ -9753,6 +9763,7 @@ function renderLocationsPage() {
       <td class="mono">${l.mult}×</td>
       <td class="mono" style="color:var(--warn)">${$fmt(l.rate*l.mult)}</td>
       <td class="mono">${l.maxStaff ? l.maxStaff : '<span style="color:var(--text3)">No limit</span>'}</td>
+      <td class="mono">${(() => { const ss = locShiftStaff(l), day = ss.reduce((a, x) => a + x, 0) * 8; return day ? `${ss.join(' / ')} <span style="color:var(--text3)">= ${day} h/day, ${day * PAY_CONFIG.periodDays} h/period${Array.isArray(l.shiftStaff) ? '' : ' (standard)'}</span>` : '<span style="color:var(--text3)">Not allocated</span>'; })()}</td>
       <td style="color:var(--text3)">${esc(l.notes || '')}</td>
       <td style="display:flex;gap:6px;flex-wrap:nowrap">
         <button class="btn btn-ghost" style="padding:4px 10px;font-size:11px;white-space:nowrap" onclick="openEditLocationModal('${l.id}')">✏️ Edit</button>
@@ -9771,15 +9782,18 @@ function addLocation() {
   const mult = parseFloat(document.getElementById('loc-mult-input').value) || 1.5;
   const maxStaff = parseInt(document.getElementById('loc-maxstaff-input').value, 10) || 0;
   if (maxStaff < 0 || maxStaff > 100) { showToast('Max Staff / Shift must be 0 (no limit) to 100', 'danger'); return; }
+  const ssIn = ['loc-ss1-input', 'loc-ss2-input', 'loc-ss3-input'].map(id => document.getElementById(id).value.trim());
+  const ssNew = ssIn.every(v => v === '') ? null : ssIn.map(v => parseInt(v || '0', 10));
+  if (ssNew && ssNew.some(n => !Number.isInteger(n) || n < 0 || n > 20)) { showToast('Staff per shift must be 0 to 20 (whole numbers)', 'danger'); return; }
   const today = todayLocalISO();
   const maxLocNum = LOCATIONS.reduce((max, l) => { const n = parseInt(l.id.replace(/\D/g,''), 10); return n > max ? n : max; }, 0);
   LOCATIONS.push({
     id: 'L' + String(maxLocNum+1).padStart(2,'0'),
-    name, rate, mult, maxStaff,
+    name, rate, mult, maxStaff, shiftStaff: ssNew,
     notes: document.getElementById('loc-note-input').value,
     rateHistory: [{ rate, mult, effectiveFrom: '2000-01-01' }]
   });
-  ['loc-name-input','loc-rate-input','loc-note-input','loc-maxstaff-input'].forEach(id=>document.getElementById(id).value='');
+  ['loc-name-input','loc-rate-input','loc-note-input','loc-maxstaff-input','loc-ss1-input','loc-ss2-input','loc-ss3-input'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('loc-mult-input').value='1.5';
   auditLog('ADD_LOCATION', `Location added: ${name}`, `Rate: ${$fmt(rate)}/hr · OT mult: ${mult}×${maxStaff ? ' · Max staff: '+maxStaff : ''}`);
   dbSave();
@@ -9819,6 +9833,9 @@ function openEditLocationModal(id) {
   document.getElementById('loc-edit-rate').value = l.rate;
   document.getElementById('loc-edit-mult').value = l.mult;
   document.getElementById('loc-edit-maxstaff').value = l.maxStaff || 0;
+  const ssNow = locShiftStaff(l);
+  ['loc-edit-ss1', 'loc-edit-ss2', 'loc-edit-ss3'].forEach((id, i) => { document.getElementById(id).value = ssNow[i]; });
+  locShiftStaffHint();
   document.getElementById('loc-edit-notes').value = l.notes || '';
   document.getElementById('loc-edit-modal-sub').textContent = 'Editing: ' + l.name;
   // Reset radio
@@ -9921,6 +9938,8 @@ function saveEditLocation() {
 
   if (!newName || isNaN(newRate) || newRate <= 0) { showToast('Name and a valid rate are required', 'danger'); return; }
   if (newMaxStaff < 0 || newMaxStaff > 100) { showToast('Max Staff / Shift must be 0 (no limit) to 100', 'danger'); return; }
+  const newSS = ['loc-edit-ss1', 'loc-edit-ss2', 'loc-edit-ss3'].map(id => parseInt(document.getElementById(id).value || '0', 10));
+  if (newSS.some(n => !Number.isInteger(n) || n < 0 || n > 20)) { showToast('Staff per shift must be 0 to 20 (whole numbers)', 'danger'); return; }
 
   const retro = document.querySelector('input[name="loc-retro"]:checked')?.value || 'forward';
   const oldName = l.name;
@@ -9959,11 +9978,14 @@ function saveEditLocation() {
   l.rate = newRate;
   l.mult = newMult;
   l.maxStaff = newMaxStaff;
+  const oldSS = locShiftStaff(l);
+  l.shiftStaff = newSS;
   l.notes = newNotes;
 
   const changes = [];
   if (newName !== oldName) changes.push(`Name: ${oldName} → ${newName}`);
   if (rateChanged) changes.push(`Rate: ${$fmt(l.rate)}/hr (${retro} from ${effectiveFrom})`);
+  if (oldSS.join('/') !== newSS.join('/')) changes.push(`Staff per shift: ${oldSS.join(' / ')} → ${newSS.join(' / ')}`);
   auditLog('EDIT_LOCATION', `Location updated: ${newName}`, changes.join(' · ') || 'Details updated');
 
   // ── AUTO-SYNC STAFF RATES ─────────────────────────────────
@@ -11523,6 +11545,65 @@ const MR_LATE_CONT = 30;
 function mrMin(t) { const [h, m] = String(t || '').slice(0, 5).split(':').map(Number); return (h || 0) * 60 + (m || 0); }
 function mrClock(min) { const m = ((min % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
 function mrDur(min) { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`; }
+// ── Staffing against allocation (v133) ──
+// Each house has a number of staff on each shift (Locations page, "Staff per
+// shift"): 1st 6 AM – 2 PM, 2nd 2 PM – 10 PM, 3rd 10 PM – 6 AM, 8 hours each.
+// Allocated hours = staff on each shift x 8 hours x days. Usene, Serah and
+// Atima: 2 / 2 / 1 = 40 hours a day, 560 per 14-day pay period. Benjamin,
+// Gabriella and William: 1 / 1 / 1 = 24 hours a day, 336 per pay period.
+const MR_SLOTS = [{ key: 'first', label: '1st shift', from: 360 }, { key: 'second', label: '2nd shift', from: 840 }, { key: 'third', label: '3rd shift', from: 1320 }];
+// Staff per shift [1st, 2nd, 3rd] for a location. A value saved on the
+// Locations page wins; otherwise the house's standard pattern.
+function locShiftStaffDefault(name) {
+  const n = String(name || '').toLowerCase();
+  if (/\b(usene|usoene|serah|sarah|atima)\b/.test(n)) return [2, 2, 1];
+  if (/\b(benjamin|gabriella|william)\b/.test(n)) return [1, 1, 1];
+  return [0, 0, 0];
+}
+function locShiftStaff(l) {
+  if (l && Array.isArray(l.shiftStaff) && l.shiftStaff.length === 3 && l.shiftStaff.every(x => Number.isInteger(Number(x)) && Number(x) >= 0)) return l.shiftStaff.map(Number);
+  return locShiftStaffDefault(l && l.name);
+}
+// Minute by minute, how many staff were at each house against how many it
+// should have, from 6 AM on a pay period's first day to 6 AM after its last.
+// Every staff member's shifts count (Office staff covering at a house too).
+function mrStaffing(periods, allComputed, locations) {
+  const dayIdx = d => calendarDayDiff('2000-01-01', d);
+  const names = {}; (typeof STAFF !== 'undefined' ? STAFF : []).forEach(st => { names[st.id] = mrName(st); });
+  const houses = (locations || []).map(l => ({ name: l.name, need: locShiftStaff(l), saved: !!(l && Array.isArray(l.shiftStaff)) })).filter(h => h.need.some(x => x > 0));
+  return houses.map(h => {
+    const shifts = (allComputed || []).filter(s => s.location === h.name && s.shiftStatus !== 'rejected' && s.start && s.end);
+    const per = periods.map(p => {
+      const nd = calendarDayDiff(p.start, p.end) + 1, base = dayIdx(p.start) * 1440 + 360, len = nd * 1440;
+      const diff = new Int32Array(len + 1), iv = [];
+      shifts.forEach(s => {
+        const a = dayIdx(s.date) * 1440 + mrMin(s.start); let b = dayIdx(s.date) * 1440 + mrMin(s.end); if (b <= a) b += 1440;
+        const A = Math.max(a, base), B = Math.min(b, base + len); if (B <= A) return;
+        diff[A - base]++; diff[B - base]--; iv.push({ staff: s.staff, a, b });
+      });
+      const counts = new Int16Array(len); let c = 0;
+      for (let t = 0; t < len; t++) { c += diff[t]; counts[t] = c; }
+      let alloc = 0, worked = 0, short = 0, over = 0; const shortSlots = [];
+      for (let d = 0; d < nd; d++) MR_SLOTS.forEach((sl, k) => {
+        const need = h.need[k], from = d * 1440 + (sl.from - 360), to = from + 480;
+        let sh = 0, ov = 0, wk = 0, low = Infinity;
+        for (let t = from; t < to; t++) { const n = counts[t]; wk += n; if (n < need) sh += need - n; else ov += n - need; if (n < low) low = n; }
+        alloc += need * 480; worked += wk; short += sh; over += ov;
+        if (sh > 0) {
+          const aF = base + from, aT = base + to;
+          shortSlots.push({ house: h.name, period: p.label, date: srAddDays(p.start, d), slot: sl.label, need, low, shortMin: sh,
+            who: [...new Set(iv.filter(x => x.a < aT && x.b > aF).map(x => names[x.staff] || x.staff))] });
+        }
+      });
+      return { alloc: alloc / 60, worked: worked / 60, short: short / 60, over: over / 60, shortSlots };
+    });
+    const sum = k => per.reduce((a, x) => a + x[k], 0);
+    return { house: h.name, need: h.need, saved: h.saved, perDay: h.need.reduce((a, x) => a + x, 0) * 8, per,
+             alloc: sum('alloc'), worked: sum('worked'), short: sum('short'), over: sum('over'),
+             shortSlots: per.reduce((a, x) => a.concat(x.shortSlots), []) };
+  });
+}
+
 // ── Charts (v129) ──
 // Plain SVG drawn from the same numbers as the tables, so they print and save
 // to PDF with the page. Grey bars, with the bar the chart is about in blue.
@@ -11744,6 +11825,7 @@ function mrBuildManagementReport(group, periods, allComputed, staffList, locatio
   }));
 
   const late = mrLateness(P, allComputed);
+  const staffing = group === 'dsp' ? mrStaffing(periods, allComputed, typeof LOCATIONS !== 'undefined' ? LOCATIONS : []) : [];
 
   // ── Pay periods ──
   const zero = () => ({ staff: 0, shifts: 0, hours: 0, reg: 0, ot: 0, otPay: 0, doubles: 0, long16: 0, awayStaff: 0, awayHours: 0, rejected: 0, over40: 0, gap: 0, allLoc: 0, e880: 0 });
@@ -11897,6 +11979,13 @@ function mrBuildManagementReport(group, periods, allComputed, staffList, locatio
   if (fatigue.over24.length) fat.push(`${fatigue.over24.length} day${fatigue.over24.length === 1 ? '' : 's'} with more than 24 hours on duty`);
   if (fatigue.streaks.length) fat.push(`${fatigue.streaks.length} run${fatigue.streaks.length === 1 ? '' : 's'} of 7 or more days in a row (longest ${fatigue.streaks[0].len})`);
   if (fat.length) findings.push({ title: 'Fatigue', text: fat.join(', ') + '.' });
+  if (staffing.length) {
+    const sShort = staffing.reduce((a, x) => a + x.short, 0), sAlloc = staffing.reduce((a, x) => a + x.alloc, 0), sWorked = staffing.reduce((a, x) => a + x.worked, 0);
+    const sd = v => `${v >= 0 ? '+' : '−'}${mrH(Math.abs(v))}`;
+    const off = staffing.filter(x => Math.abs(x.worked - x.alloc) >= 0.005).sort((a, b) => Math.abs(b.worked - b.alloc) - Math.abs(a.worked - a.alloc));
+    findings.push({ title: 'House hours', text: `The houses were allocated ${mrH(sAlloc)} hours and ${mrH(sWorked)} were worked (${sd(sWorked - sAlloc)}).` +
+      (off.length ? ` Furthest from its allocation: ${off.slice(0, 2).map(x => `${x.house} ${sd(x.worked - x.alloc)}`).join(', ')}.` : '') });
+  }
   if (late.total) {
     const worstHouse = late.byHouse.slice().sort((a, b) => b.count - a.count)[0];
     const repeat = late.byPerson.filter(x => x.count >= 3);
@@ -11922,7 +12011,7 @@ function mrBuildManagementReport(group, periods, allComputed, staffList, locatio
   if (dataFix.length) actions.push({ action: `Fix the ${dataFix.length} staff record item${dataFix.length === 1 ? '' : 's'} listed under data issues.`, who: 'HR Manager', type: 'HR data', when: 'This week' });
   if (draft.length) actions.push({ action: 'Confirm each pay period in the Time System within three working days, before ADP payroll runs.', who: 'Payroll Officer', type: 'Payroll process', when: 'Ongoing' });
 
-  return { group, groupInfo: G, from, to, periods: periodRows, totals, persons, locations, fatigue, long16By, issues, findings, actions, late,
+  return { group, groupInfo: G, from, to, periods: periodRows, totals, persons, locations, fatigue, long16By, issues, findings, actions, late, staffing,
            homeless, is14, homeFirst, rule: otRuleText(), threshold, peopleInGroup: people.length };
 }
 
@@ -11954,7 +12043,8 @@ function mrGenerate() {
     showPay: srCanSeePay() && document.getElementById('mr-opt-pay').checked,
     appendix: document.getElementById('mr-opt-appendix').checked,
     late: document.getElementById('mr-opt-late').checked,
-    charts: document.getElementById('mr-opt-charts').checked
+    charts: document.getElementById('mr-opt-charts').checked,
+    staffing: document.getElementById('mr-opt-staffing').checked
   };
   const meta = {
     generatedBy: _currentUser ? (_currentUser.name || _currentUser.username || '') : '',
@@ -12037,6 +12127,9 @@ function mrReportHtml(rep, opts, meta) {
     ${mrCharts(
       mrChartH('Overtime hours by location', rep.locations.filter(l => l.hours > 0).slice().sort((a, b) => b.ot - a.ot).map(l => ({ label: l.name, value: l.ot, text: `${mrH(l.ot)} · ${mrPct(l.ot, l.hours)}` })), 'Label = overtime hours · share of that location\'s hours.'),
       earnersC.length ? mrChartH(`Overtime hours by person${earnersC.length > 10 ? ' (top 10)' : ''}`, earnersC.slice(0, 10).map(a => ({ label: mrName(a.staff), value: a.ot, text: mrH(a.ot) }))) : '')}
+    ${rep.staffing && rep.staffing.length ? mrCharts(
+      mrChartH('House hours worked', rep.staffing.map(x => ({ label: x.house, value: x.worked, text: mrH(x.worked), accent: x.worked < x.alloc })), 'Label = hours worked. Blue = below its allocation (see the house hours page).'),
+      mrChartH('Hours worked as a share of allocation', rep.staffing.map(x => ({ label: x.house, value: x.alloc ? x.worked / x.alloc * 100 : 0, text: mrPct(x.worked, x.alloc), accent: x.worked < x.alloc })), 'Blue = below its allocation.')) : ''}
     ${opts.late !== false && L.total ? mrCharts(
       mrChartH('Late starts by house', L.byHouse.slice().sort((a, b) => b.count - a.count).map(b => ({ label: b.house, value: b.count, text: `${b.count} · ${mrDur(b.minutes)}` })), 'Label = late starts · time late in all (15+ minutes after 6 AM, 2 PM or 10 PM).'),
       mrChartH(`Late starts by person${L.byPerson.length > 10 ? ' (top 10)' : ''}`, L.byPerson.slice(0, 10).map(x => ({ label: x.name, value: x.count, text: `${x.count} · ${mrDur(x.minutes)}` })))) : ''}
@@ -12060,6 +12153,27 @@ function mrReportHtml(rep, opts, meta) {
     </tbody></table>
     <div class="sr-key">${earners.length} of ${rep.persons.length} ${esc(G.people)} were paid overtime. — = not on a timesheet that period. Average per week = total hours divided by the weeks the person was on a timesheet.</div>` : '<div class="mr-note">No overtime was paid in these dates.</div>'}
     ${mrFoot(meta, 'hours and overtime')}</section>`;
+
+  // Staffing against allocation (v133) — houses only, DSP report.
+  if (opts.staffing !== false && rep.staffing && rep.staffing.length) {
+    const SF = rep.staffing, sum = k => SF.reduce((a, x) => a + x[k], 0);
+    const diff = v => `${v >= 0 ? '+' : '−'}${mrH(Math.abs(v))}`;
+    const diffCell = v => Math.abs(v) < 0.005 ? mrH(0) : (v < 0 ? `<b class="mr-bad">${diff(v)}</b>` : `<b>${diff(v)}</b>`);
+    h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'House hours against allocation')}
+    <div class="sr-h" style="margin-top:12px">House hours against allocation</div>
+    <p class="mr-p"><b>Allocated</b> = staff on each shift (1st 6 AM – 2 PM, 2nd 2 PM – 10 PM, 3rd 10 PM – 6 AM, 8 hours each) × 8 hours × days. The staff per shift are set on the Locations page. <b>Worked</b> = the hours staff were recorded at the house. <b>Short</b> = hours a shift had fewer staff than allocated. <b>Over</b> = hours a shift had more staff than allocated. <b>Difference</b> = Worked − Allocated (the same as Over − Short).</p>
+    <table class="sr-table"><thead><tr><th>House</th><th class="sr-num">Staff per shift</th><th class="sr-num">Allocated</th><th class="sr-num">Worked</th><th class="sr-num">Short</th><th class="sr-num">Over</th><th class="sr-num">Difference</th></tr></thead><tbody>
+    ${SF.map(x => `<tr><td class="sr-nw"><b>${esc(x.house)}</b></td><td class="sr-num">${x.need.join(' / ')}${x.saved ? '' : ' <span class="sr-dim">(standard)</span>'}</td><td class="sr-num">${mrH(x.alloc)}</td><td class="sr-num"><b>${mrH(x.worked)}</b></td><td class="sr-num">${mrH(x.short)}</td><td class="sr-num">${mrH(x.over)}</td><td class="sr-num">${diffCell(x.worked - x.alloc)}</td></tr>`).join('')}
+    <tr class="sr-tot"><td colspan="2">ALL HOUSES</td><td class="sr-num">${mrH(sum('alloc'))}</td><td class="sr-num">${mrH(sum('worked'))}</td><td class="sr-num">${mrH(sum('short'))}</td><td class="sr-num">${mrH(sum('over'))}</td><td class="sr-num">${diff(sum('worked') - sum('alloc'))}</td></tr>
+    </tbody></table>
+    ${perCols ? `<div class="sr-h" style="margin-top:12px">By pay period — hours worked against allocated</div>
+    <table class="sr-table"><thead><tr><th>House</th>${rep.periods.map(p => `<th class="sr-num">${esc(p.label)}</th>`).join('')}</tr></thead><tbody>
+    ${SF.map(x => `<tr><td class="sr-nw"><b>${esc(x.house)}</b></td>${x.per.map(c => `<td class="sr-num"><b>${mrH(c.worked)}</b> of ${mrH(c.alloc)}<div>${diffCell(c.worked - c.alloc)}</div></td>`).join('')}</tr>`).join('')}
+    <tr class="sr-tot"><td>ALL HOUSES</td>${rep.periods.map((p, i) => { const w = SF.reduce((a, x) => a + x.per[i].worked, 0), al = SF.reduce((a, x) => a + x.per[i].alloc, 0); return `<td class="sr-num">${mrH(w)} of ${mrH(al)}<div>${diff(w - al)}</div></td>`; }).join('')}</tr>
+    </tbody></table>` : ''}
+    <div class="sr-key">Hours are staff-hours from the time log sheets, counted from 6 AM on the first day to 6 AM after the last, and include anyone recorded at the house (Office staff covering too). A minus difference means fewer hours were worked than allocated; a plus means more. The shift-by-shift detail is in the CSV.</div>
+    ${mrFoot(meta, 'staffing')}</section>`;
+  }
 
   // Page 3 — the overtime rule check
   const gapList = rep.persons.filter(a => a.gap > 0.005).sort((a, b) => b.gap - a.gap);
@@ -12203,6 +12317,13 @@ function mrExportCSV() {
   rep.fatigue.over24.forEach(x => { csv += line(['More than 24 hrs in a day', x.name, formatDateDisplay(x.date), srHrs(x.hours), x.places.join(' then ')]); });
   rep.fatigue.streaks.forEach(x => { csv += line(['Days in a row', x.name, `${formatDateDisplay(x.start)} - ${formatDateDisplay(x.end)}`, x.len, '']); });
   rep.fatigue.highWeeks.forEach(x => { csv += line(['Workweek of 60+ hrs', x.name, `${formatDateDisplay(x.start)} - ${formatDateDisplay(x.end)}`, srHrs(x.hours), '']); });
+  if (rep.staffing && rep.staffing.length) {
+    csv += '\n' + line(['STAFFING AGAINST ALLOCATION (staff per shift x 8 hours; worked = time staff were recorded at the house, all staff)']);
+    csv += line(['House', 'Staff on 1st shift', 'Staff on 2nd shift', 'Staff on 3rd shift', 'Hours per day'].concat(rep.periods.map(p => p.label + ' allocated'), rep.periods.map(p => p.label + ' worked'), rep.periods.map(p => p.label + ' short'), ['Allocated', 'Worked', 'Short of allocation', 'Over allocation', 'Shifts short']));
+    rep.staffing.forEach(x => { csv += line([x.house, x.need[0], x.need[1], x.need[2], x.perDay].concat(x.per.map(c => srHrs(c.alloc)), x.per.map(c => srHrs(c.worked)), x.per.map(c => srHrs(c.short)), [srHrs(x.alloc), srHrs(x.worked), srHrs(x.short), srHrs(x.over), x.shortSlots.length])); });
+    csv += line(['']) + line(['Date', 'House', 'Shift', 'Staff needed', 'Fewest on duty', 'Minutes short (staff-minutes)', 'On duty during the shift', 'Whole shift with no one recorded']);
+    rep.staffing.reduce((a, x) => a.concat(x.shortSlots), []).sort((a, b) => a.date.localeCompare(b.date) || a.house.localeCompare(b.house)).forEach(x => { csv += line([formatDateDisplay(x.date), x.house, x.slot, x.need, x.low, Math.round(x.shortMin), x.who.join(', '), x.low === 0 && x.shortMin >= x.need * 480 ? 'Yes - check the time log sheet' : '']); });
+  }
   csv += '\n' + line([`LATENESS (house shifts starting ${MR_LATE_MIN}+ minutes after 6 AM, 2 PM or 10 PM; time log sheet times)`]);
   csv += line(['House', 'Date', 'Day', 'Staff ID', 'Staff', 'Home location', 'Shift', 'Should start', 'Started', 'Finished', 'Minutes late', 'Who covered', 'Minutes covered by stay-over', 'Minutes with no one recorded at the house', 'Check']);
   rep.late.items.forEach(x => { csv += line([x.house, formatDateDisplay(x.date), x.day, x.staffId, x.name, x.home, x.type, mrClock(x.sched) + (x.dayBefore ? ' (day before)' : ''), srTime(x.start), srTime(x.end), Math.round(x.minutes), mrCoverPlain(x), Math.round(x.coveredMin), Math.round(x.emptyMin), x.check ? 'May be a planned partial shift' : '']); });
@@ -15143,7 +15264,7 @@ const HELP_RULES = [
             'Check the House and Staff Member choices. A filter may be hiding everyone.',
             'Make sure the shifts for these dates have been entered from the time log sheets.',
             'Where there is a Generate button, click it first, then print or export.'] },
-  { test: /pay rate must|salary amount|amounts? (cannot|must)|valid amount|valid rate|hours must|non-zero number of hours|number of hours requested|max staff|meal break threshold|percentage deductions|adjustment must/i,
+  { test: /pay rate must|salary amount|amounts? (cannot|must)|valid amount|valid rate|hours must|non-zero number of hours|number of hours requested|max staff|staff per shift|meal break threshold|percentage deductions|adjustment must/i,
     title: 'A number is outside the allowed range',
     why: 'A number is blank, negative, or too large for this box. The limits stop typing slips from reaching payroll.',
     fixes: ['Check the number for an extra or missing digit.',

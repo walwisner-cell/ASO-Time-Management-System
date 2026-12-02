@@ -389,6 +389,9 @@ function createSchema() {
   // start blocking anyone — every location defaults to unlimited until an
   // admin explicitly sets a cap.
   try { db.run(`ALTER TABLE locations ADD COLUMN max_staff INTEGER DEFAULT 0`); } catch (e) { /* already exists */ }
+  // v133 — staff per shift [1st, 2nd, 3rd] for the Management Report's staffing
+  // allocation, as JSON ('' = the house's standard pattern).
+  try { db.run(`ALTER TABLE locations ADD COLUMN shift_staff TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   db.run(`CREATE TABLE IF NOT EXISTS staff (
     id TEXT PRIMARY KEY, first TEXT NOT NULL, last TEXT NOT NULL,
     title TEXT DEFAULT 'DSP', type TEXT DEFAULT 'Full-Time',
@@ -555,7 +558,8 @@ function loadDB() {
   }));
   const LOCATIONS = all('SELECT * FROM locations').map(r => ({
     id: r.id, name: r.name, rate: r.rate, mult: r.mult, notes: r.notes,
-    rateHistory: JSON.parse(r.rate_history || '[]'), maxStaff: r.max_staff || 0
+    rateHistory: JSON.parse(r.rate_history || '[]'), maxStaff: r.max_staff || 0,
+    shiftStaff: parseShiftStaff(r.shift_staff)
   }));
   const STAFF = all('SELECT * FROM staff').map(r => ({
     id: r.id, first: r.first, last: r.last, title: r.title,
@@ -655,8 +659,8 @@ function saveDB(data) {
   // LOCATIONS
   run('DELETE FROM locations');
   for (const l of (LOCATIONS || []))
-    run('INSERT INTO locations (id,name,rate,mult,notes,rate_history,max_staff) VALUES (?,?,?,?,?,?,?)',
-        [l.id, l.name, l.rate, l.mult, l.notes||'', JSON.stringify(l.rateHistory||[]), l.maxStaff||0]);
+    run('INSERT INTO locations (id,name,rate,mult,notes,rate_history,max_staff,shift_staff) VALUES (?,?,?,?,?,?,?,?)',
+        [l.id, l.name, l.rate, l.mult, l.notes||'', JSON.stringify(l.rateHistory||[]), l.maxStaff||0, Array.isArray(l.shiftStaff) ? JSON.stringify(l.shiftStaff.map(Number)) : '']);
 
   // STAFF — pto_balance is intentionally NEVER taken from the client payload.
   // It's only ever changed through the leave-request endpoints (request/approve),
@@ -999,8 +1003,16 @@ function validateShifts(incomingShifts, staffIds) {
 // being treated as "no limit" by the capacity-check logic (which only
 // enforces a cap when maxStaff > 0), which is the opposite of what an admin
 // entering a negative number would reasonably expect it to mean.
+function parseShiftStaff(json) {
+  try { const v = JSON.parse(json || 'null'); return Array.isArray(v) && v.length === 3 ? v.map(Number) : null; } catch (e) { return null; }
+}
 function validateLocations(incomingLocations) {
   for (const l of (incomingLocations || [])) {
+    if (l.shiftStaff !== undefined && l.shiftStaff !== null) {
+      const ss = l.shiftStaff;
+      if (!Array.isArray(ss) || ss.length !== 3 || ss.some(n => !Number.isInteger(Number(n)) || Number(n) < 0 || Number(n) > 20))
+        return `${l.name || 'A location'}'s staff per shift must be three whole numbers from 0 to 20`;
+    }
     if (l.maxStaff === undefined || l.maxStaff === null) continue;
     const maxStaff = Number(l.maxStaff);
     if (!Number.isFinite(maxStaff) || !Number.isInteger(maxStaff) || maxStaff < 0 || maxStaff > 100) {
