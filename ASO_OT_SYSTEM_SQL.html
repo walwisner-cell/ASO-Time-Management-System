@@ -1564,7 +1564,15 @@
   .mr-chart { margin:0; break-inside:avoid; page-break-inside:avoid; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   .mr-chart svg { display:block; }
   .sr-sheet.mr-sheet { width:11in; padding:0.4in; page:mrpage; }
-  @page mrpage { size:letter landscape; margin:0.4in; }
+  @page mrpage { size:letter landscape; margin:0; }
+  /* v137 — each report page is exactly one landscape letter sheet */
+  .sr-sheet.mr-page { height:8.5in; display:flex; flex-direction:column; overflow:hidden; }
+  .mr-page > .sr-head { flex:0 0 auto; }
+  .mr-page-body { flex:1 1 auto; min-height:0; overflow:hidden; }
+  .mr-page > .sr-foot { flex:0 0 auto; }
+  .sr-foot .mr-pageno { font-weight:700; color:#16283c; white-space:nowrap; }
+  .sr-sheet.mr-capturing { box-shadow:none !important; border-radius:0 !important; margin:0 !important; }
+  .sr-sheet.mr-capturing, .sr-sheet.mr-capturing * { font-variant-numeric:normal !important; }
 
   @page srpage { size:letter portrait; margin:0.5in; }
   @media print {
@@ -1587,7 +1595,7 @@
     body.mr-printing #page-mgmtreport { display:block !important; animation:none !important; }
     body.mr-printing .sr-noprint { display:none !important; }
     body.mr-printing #mr-output { overflow:visible !important; padding:0 !important; }
-    body.mr-printing .sr-sheet { width:auto !important; margin:0 !important; padding:0 !important; box-shadow:none !important; border-radius:0 !important; break-after:page; page-break-after:always; }
+    body.mr-printing .sr-sheet { width:11in !important; height:8.5in !important; margin:0 !important; padding:0.4in !important; box-shadow:none !important; border-radius:0 !important; break-after:page; page-break-after:always; }
     body.mr-printing .sr-sheet:last-child { break-after:auto; page-break-after:auto; }
     body.mr-printing .sr-sheet .sr-table th { color:#fff !important; }
     body.mr-printing .sr-sheet .sr-table tr.sr-tot td { color:#fff !important; }
@@ -2394,7 +2402,8 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="rb-export-btn" onclick="mrExportCSV()">⬇ CSV</button>
-            <button class="rb-print-btn" onclick="mrPrint()" title="Print, or choose Save as PDF in the print window">🖨️ Print / PDF</button>
+            <button class="rb-export-btn" id="mr-pdf-btn" onclick="mrDownloadPDF()" title="Download the report as a PDF file, one landscape page per sheet">⬇ PDF</button>
+            <button class="rb-print-btn" onclick="mrPrint()" title="Print the report (landscape letter)">🖨️ Print</button>
           </div>
         </div>
         <div class="card sr-noprint" style="margin-bottom:20px">
@@ -12091,6 +12100,136 @@ function mrGenerate() {
     return;
   }
   out.innerHTML = mrReportHtml(rep, opts, meta);
+  mrPaginate(out);
+}
+
+// ── v137: the report laid out as real pages ──
+// Every page is exactly one sheet of letter paper, landscape (11 × 8.5 in), with
+// the report heading at the top and the footer (with "Page x of y") at the
+// bottom. A table that runs past the bottom of a page carries on on the next
+// page with its column headings repeated and "(continued)" on its title, and no
+// row is ever cut in half. A title is never left at the bottom of a page
+// without what follows it. Print and the PDF download use these same pages.
+function mrPaginate(out) {
+  const sheets = [...out.children].filter(el => el.matches && el.matches('section.mr-sheet'));
+  if (!sheets.length) return;
+  const pages = [];
+  sheets.forEach(sheet => {
+    const kids = [...sheet.children];
+    if (kids.length < 2) return;
+    const head = kids[0], foot = kids[kids.length - 1];
+    const blocks = kids.slice(1, -1);
+    let body = null, lastTitle = null;
+    const newPage = () => {
+      const p = document.createElement('section');
+      p.className = 'sr-sheet mr-sheet mr-page';
+      p.appendChild(head.cloneNode(true));
+      body = document.createElement('div'); body.className = 'mr-page-body';
+      p.appendChild(body);
+      p.appendChild(foot.cloneNode(true));
+      sheet.parentNode.insertBefore(p, sheet);
+      pages.push(p);
+    };
+    const fits = () => body.scrollHeight <= body.clientHeight + 1;
+    const isTitle = el => el && el.classList && el.classList.contains('sr-h');
+    // Start a new page, taking the title just above (if any) along with it.
+    const moveToNewPage = () => {
+      const carry = isTitle(body.lastElementChild) && body.children.length > 1 ? body.lastElementChild : null;
+      if (carry) body.removeChild(carry);
+      newPage();
+      if (carry) body.appendChild(carry);
+    };
+    const continuedTitle = () => {
+      if (!lastTitle) return;
+      const t = lastTitle.cloneNode(true);
+      t.textContent = lastTitle.textContent.replace(/\s*\(continued\)$/, '') + ' (continued)';
+      body.appendChild(t);
+    };
+    newPage();
+    blocks.forEach(el => {
+      if (isTitle(el)) lastTitle = el;
+      body.appendChild(el);
+      if (fits()) return;
+      const tb = el.tagName === 'TABLE' && el.tBodies[0];
+      if (!tb || tb.rows.length < 2) {
+        // A block that does not fit moves to the next page whole.
+        body.removeChild(el);
+        if (body.children.length) moveToNewPage();
+        body.appendChild(el);
+        return;
+      }
+      // A long table: fill this page row by row, then carry on with the headings repeated.
+      const rows = [...tb.rows];
+      rows.forEach(r => tb.removeChild(r));
+      let t = el, tbody = tb;
+      if (!fits()) { body.removeChild(el); if (body.children.length) moveToNewPage(); body.appendChild(el); }
+      rows.forEach(r => {
+        tbody.appendChild(r);
+        if (fits() || tbody.rows.length === 1) return;
+        tbody.removeChild(r);
+        newPage();
+        continuedTitle();
+        const t2 = t.cloneNode(false);
+        if (t.tHead) t2.appendChild(t.tHead.cloneNode(true));
+        tbody = document.createElement('tbody'); t2.appendChild(tbody);
+        body.appendChild(t2); t = t2;
+        // A row that starts a new page shows its date, even if the row above had it.
+        if (r.dataset && r.dataset.first && r.cells[0] && !r.cells[0].textContent.trim()) r.cells[0].innerHTML = r.dataset.first;
+        tbody.appendChild(r);
+      });
+    });
+    sheet.parentNode.removeChild(sheet);
+  });
+  pages.forEach((p, i) => {
+    const f = p.querySelector('.sr-foot');
+    if (f) { const s = document.createElement('span'); s.className = 'mr-pageno'; s.textContent = `Page ${i + 1} of ${pages.length}`; f.appendChild(s); }
+  });
+}
+
+function mrLoadScript(src, globalName) {
+  return new Promise((resolve, reject) => {
+    if (window[globalName]) return resolve(window[globalName]);
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = () => window[globalName] ? resolve(window[globalName]) : reject(new Error('not loaded'));
+    s.onerror = () => reject(new Error('not loaded'));
+    document.head.appendChild(s);
+  });
+}
+
+// The PDF download: each page drawn exactly as it shows on screen, one page
+// per sheet of letter paper (landscape), saved straight to Downloads.
+async function mrDownloadPDF() {
+  if (!_mrLast || !_mrLast.rep.persons.length) { showToast('Nothing to export yet — pick pay periods that have hours', 'warn'); return; }
+  const pages = [...document.querySelectorAll('#mr-output .mr-page')];
+  if (!pages.length) return;
+  if (!window.jspdf) { showToast('The PDF tool did not load — use Print and choose “Save as PDF” instead', 'danger'); return; }
+  let h2c;
+  try { h2c = await mrLoadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', 'html2canvas'); }
+  catch (e) { showToast('The PDF tool did not load — use Print and choose “Save as PDF” instead', 'danger'); return; }
+  const btn = document.getElementById('mr-pdf-btn');
+  const label = btn ? btn.textContent : '';
+  if (btn) btn.disabled = true;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'in', format: 'letter', orientation: 'landscape', compress: true });
+  try {
+    for (let i = 0; i < pages.length; i++) {
+      if (btn) btn.textContent = `Making PDF… ${i + 1} of ${pages.length}`;
+      pages[i].classList.add('mr-capturing');
+      const c = await h2c(pages[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, scrollX: 0, scrollY: -window.scrollY });
+      pages[i].classList.remove('mr-capturing');
+      if (i) doc.addPage('letter', 'landscape');
+      doc.addImage(c.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 11, 8.5, undefined, 'FAST');
+    }
+    const rep = _mrLast.rep;
+    doc.setProperties({ title: `ASO Management Report — ${rep.groupInfo.label} — ${formatDateDisplay(rep.from)} to ${formatDateDisplay(rep.to)}`, author: 'American Safety Options, Inc.', creator: 'ASO Time System' });
+    doc.save(`ASO_Management_Report_${rep.groupInfo.short}_${rep.from}_to_${rep.to}.pdf`.replace(/[^a-z0-9_.\-]/gi, '_'));
+  } catch (e) {
+    showToast('The PDF tool did not load — use Print and choose “Save as PDF” instead', 'danger');
+  } finally {
+    pages.forEach(p => p.classList.remove('mr-capturing'));
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
 }
 
 // ── The report on paper ──
@@ -12300,7 +12439,7 @@ function mrReportHtml(rep, opts, meta) {
     </tbody></table>` : '<div class="mr-note">No one is recorded staying over for a late start.</div>'}
     ${L.byHouse.map(b => `<div class="sr-h" style="margin-top:14px">${esc(b.house)} — late starts by day</div>
     <table class="sr-table"><thead><tr><th>Date</th><th>${esc(G.person)}</th><th>Shift</th><th>Should start</th><th>Started</th><th class="sr-num">Late by</th><th>Who covered</th></tr></thead><tbody>
-    ${b.items.map((x, i) => `<tr><td class="sr-nw">${i === 0 || b.items[i - 1].date !== x.date ? `<b>${esc(x.day)}</b> ${esc(formatDateDisplay(x.date))}` : ''}</td><td class="sr-nw"><b>${esc(x.name)}</b>${x.home && x.home !== b.house ? ` <span class="sr-dim">from ${esc(x.home)}</span>` : ''}${x.check ? '<div class="sr-flag" style="font-size:9px">check — may be a planned partial shift</div>' : ''}</td><td class="sr-nw">${esc(x.type)}</td><td class="sr-nw">${esc(schedText(x))}</td><td class="sr-nw"><b>${esc(srTime(x.start))}</b></td><td class="sr-num"><b>${esc(mrDur(x.minutes))}</b></td><td>${mrCoverText(x)}</td></tr>`).join('')}
+    ${b.items.map((x, i) => `<tr data-first="${esc(`<b>${esc(x.day)}</b> ${esc(formatDateDisplay(x.date))}`)}"><td class="sr-nw">${i === 0 || b.items[i - 1].date !== x.date ? `<b>${esc(x.day)}</b> ${esc(formatDateDisplay(x.date))}` : ''}</td><td class="sr-nw"><b>${esc(x.name)}</b>${x.home && x.home !== b.house ? ` <span class="sr-dim">from ${esc(x.home)}</span>` : ''}${x.check ? '<div class="sr-flag" style="font-size:9px">check — may be a planned partial shift</div>' : ''}</td><td class="sr-nw">${esc(x.type)}</td><td class="sr-nw">${esc(schedText(x))}</td><td class="sr-nw"><b>${esc(srTime(x.start))}</b></td><td class="sr-num"><b>${esc(mrDur(x.minutes))}</b></td><td>${mrCoverText(x)}</td></tr>`).join('')}
     </tbody></table>`).join('')}
     <div class="mr-note" style="margin-top:10px"><b>Before any action:</b> these times come from the time log sheets. A sheet that shows the planned start instead of the real arrival hides lateness, and a late start can be a planned partial shift. Check against the ADP punches (ADP Timecard Match, Late Relief tab) and ASO's attendance policy before any discipline. How many late starts lead to a warning is a management decision.</div>`
     : `<div class="mr-note" style="margin-top:10px">No late starts in these dates.</div>`}

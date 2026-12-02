@@ -96,7 +96,9 @@ The rule check leaves out anyone the Staff Register marks as paid a salary or th
 
 ## Print, PDF and CSV
 
-- **Print / PDF** prints the six pages. To get a PDF, choose "Save as PDF" in the print window.
+- The report is laid out as real pages (since v137). Each page is exactly one sheet of letter paper in landscape (11 × 8.5 inches). Every page has the report heading at the top, and the footer with **Page x of y** at the bottom. A table that runs past the bottom of a page carries on on the next page, with its column headings repeated and "(continued)" after its title. A row is never cut in half, and a title is never left at the bottom of a page without what follows it. In the daily lateness lists, a row that starts a new page shows its date.
+- **⬇ PDF** downloads the report as a PDF file, straight to your Downloads folder, with the pages exactly as they show on screen. The file is named, for example, ASO_Management_Report_DSP_2026-09-27_to_2026-11-21.pdf. Making it takes a few seconds; the button counts the pages as it goes. It needs the internet (the PDF tools load from the same place as the rest of the system's tools). If they can't load, the system says so, and Print can be used instead.
+- **🖨️ Print** prints the same pages. Choose landscape and letter paper, and leave the scale at 100% (Default). "Save as PDF" in the print window also works.
 - **CSV** downloads everything in the report in one file, including every pay period's figures, each person and the fatigue details.
 
 When the report covers more than six pay periods, the tables show totals only, so they still fit on the page. The CSV still has every pay period.
