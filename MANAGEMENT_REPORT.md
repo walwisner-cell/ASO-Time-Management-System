@@ -26,23 +26,24 @@ Since v127, a person's group is decided by the home location they had on the rep
 
 ## What is in it
 
-The report has seven pages. They print on letter paper in landscape.
+The report has eight pages. They print on letter paper in landscape.
 
 1. **Summary.** Who is included, the totals (staff, shifts, hours, overtime), "What management needs to know" in plain sentences, and one line per pay period, with the payroll status of each period.
-2. **Hours and overtime.** Hours and overtime at each location, period by period, and who was paid overtime.
-3. **Overtime rule check.** The rule the system uses now, and what federal and Pennsylvania law allow. It also shows how many hours were worked above 40 in a workweek but not paid as overtime, what overtime would be if every location counted, and an estimate under the "8 and 80" method.
-4. **Locations and fatigue.** Staff who worked at other locations, shifts of 16 hours or more, shifts longer than 16 hours, days with more than 24 hours on duty, 7 or more days in a row, and workweeks of 60 hours or more.
-5. **Lateness by house.** Late starts for each house and pay period, the people who were late (marked when it happened 3 times or more), and, for each house, a day-by-day list of names. Each entry shows when the shift should have started, when it did start, and how late it was. See "Lateness" below.
-6. **Issues and actions.** Problems found in the records, with what to do about each and what kind of fix it is. Then a list of recommended actions, with who decides and by when.
-7. **Each person.** Each person's totals. You can turn this page off.
+2. **Charts at a glance.** Overtime hours and hours worked per pay period, overtime by location, overtime by person (top 10), and late starts by house and by person. The overtime rule check and the locations and fatigue pages have their own charts too. You can turn the charts off with the "Charts" box.
+3. **Hours and overtime.** Hours and overtime at each location, period by period, and who was paid overtime.
+4. **Overtime rule check.** The rule the system uses now, and what federal and Pennsylvania law allow. It also shows how many hours were worked above 40 in a workweek but not paid as overtime, what overtime would be if every location counted, and an estimate under the "8 and 80" method.
+5. **Locations and fatigue.** Staff who worked at other locations, shifts of 16 hours or more, shifts longer than 16 hours, days with more than 24 hours on duty, 7 or more days in a row, and workweeks of 60 hours or more.
+6. **Lateness by house.** Late starts for each house and pay period, the people who were late (marked when it happened 3 times or more), and, for each house, a day-by-day list of names. Each entry shows when the shift should have started, when it did start, and how late it was. See "Lateness" below.
+7. **Issues and actions.** Problems found in the records, with what to do about each and what kind of fix it is. Then a list of recommended actions, with who decides and by when.
+8. **Each person.** Each person's totals. You can turn this page off.
 
 ## Lateness
 
 House shifts start every 8 hours: 6:00 AM, 2:00 PM and 10:00 PM. A shift that starts **15 minutes or more** after the start it belongs to counts as a late start, however late it is. That includes hours late.
 
-- The start it belongs to is the most recent 6 AM, 2 PM or 10 PM at or before the time written on the sheet. A 6:20 AM start is 20 minutes late, an 11:00 PM start is 1 hour late, and a 12:30 AM start is 2 hours 30 minutes late (the 10 PM shift the day before).
+- Each start is measured from the **nearest** 6 AM, 2 PM or 10 PM. A 6:20 AM start is 20 minutes late, 9:00 AM is 3 hours late, 11:00 PM is 1 hour late, and 12:30 AM is 2 hours 30 minutes late (the 10 PM shift the day before). Arriving early is never late: a 1:00 PM start is early for the 2 PM shift, not 7 hours late for the 6 AM shift. A start exactly half way between two shift starts (10 AM, 6 PM, 2 AM) counts as late.
 - **Not counted:** Office shifts (normal office hours), rejected shifts, and a shift that carries straight on from the same person's previous shift (within 30 minutes, for example the second half of a double).
-- **Shifts that don't follow the 6/2/10 pattern show as late.** A 7 PM to 7 AM shift is 5 hours after 2 PM, so it is listed as 5 hours late, every time. The Shift column shows "Other" for these, so they are easy to pick out. If some houses run planned 12-hour or partial shifts, tell me and I can leave those out.
+- A start that is hours after a shift start (for example 9:00 AM or 5:00 PM) is listed with how many hours late it is. The Shift column shows "Other" for these, so a planned partial shift can be told apart from a late arrival when the entry is checked.
 - The times are the ones on the signed time log sheets. If a sheet shows the planned start instead of the real arrival, the lateness can't be seen. Before any discipline, check the times against the ADP punches (ADP Timecard Match, Late Relief tab) and ASO's attendance policy. How many late starts lead to a warning is a management decision.
 - You can switch this page off with "Lateness by house". The CSV has every late start, with the house, date, name, the start it should have been, the start recorded, and the minutes late.
 
@@ -78,6 +79,17 @@ When the report covers more than six pay periods, the tables show totals only, s
 - The 8 and 80 figure is an estimate. It counts each shift on the day it started.
 - The OLTL Community Program and the Day Program appear only if their time is entered in the Time System.
 
+## How I checked the figures are right
+
+I loaded the four confirmed pay periods from 09/27/2026 to 11/21/2026 (all 1,325 shifts, from the PDF timesheet exports) into the system's own pay calculation and ran this report on them. Then I compared every figure with the confirmed PDFs:
+- every one of the 1,325 shifts got the same regular and overtime hours as on the PDFs;
+- every person's total hours and overtime in every pay period matched;
+- the DSP report and the Office report matched the PDF totals for every pay period;
+- every house total matched the House Time Reports;
+- the hours above 40 in a workweek not paid as overtime matched the "Overtime cross-check" notes printed on the timesheets.
+
+That check used ASO's real staff data, so it is not part of the files in this update. The automated tests below use made-up staff.
+
 ## Tests
 
-`node test-management-report.js` runs 80 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.
+`node test-management-report.js` runs 90 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.

@@ -1560,6 +1560,9 @@
   .sr-sheet .mr-ok { color:#14704a; font-weight:700; }
   .sr-sheet .mr-bad { color:#aa2d28; font-weight:700; }
   #mr-output { overflow-x:auto; padding-bottom:8px; }
+  .mr-charts { display:grid; grid-template-columns:1fr 1fr; gap:22px; margin-top:12px; break-inside:avoid; page-break-inside:avoid; }
+  .mr-chart { margin:0; break-inside:avoid; page-break-inside:avoid; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .mr-chart svg { display:block; }
   .sr-sheet.mr-sheet { width:11in; padding:0.4in; page:mrpage; }
   @page mrpage { size:letter landscape; margin:0.4in; }
 
@@ -2422,6 +2425,7 @@
           </div>
           <div class="sr-opts">
             <label id="mr-opt-pay-wrap"><input type="checkbox" id="mr-opt-pay" onchange="mrGenerate()"> Include overtime pay amounts</label>
+            <label><input type="checkbox" id="mr-opt-charts" checked onchange="mrGenerate()"> Charts</label>
             <label><input type="checkbox" id="mr-opt-late" checked onchange="mrGenerate()"> Lateness by house (15+ minutes after 6 AM, 2 PM or 10 PM)</label>
             <label><input type="checkbox" id="mr-opt-appendix" checked onchange="mrGenerate()"> Add each person's totals (last page)</label>
           </div>
@@ -11506,10 +11510,9 @@ function mrLocalISO(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).p
 
 // ── Lateness (v128) ──
 // House shifts start every 8 hours: 6 AM, 2 PM and 10 PM. A shift that starts
-// MR_LATE_MIN minutes or more after the start it belongs to is a late start,
-// however late (minutes or hours). The start it belongs to is the most recent
-// 6 AM / 2 PM / 10 PM at or before the recorded start time (a start between
-// midnight and 6 AM belongs to 10 PM the day before). Not counted: Office
+// MR_LATE_MIN minutes or more after the shift start it belongs to is a late
+// start, however late (minutes or hours). It belongs to the nearest 6 AM /
+// 2 PM / 10 PM (see mrLateBy), so arriving early for a shift is never late. Not counted: Office
 // shifts (normal office hours), rejected shifts, and a shift that carries straight
 // on from the same person's previous shift (it starts within MR_LATE_CONT
 // minutes of that shift's end, for example the second half of a double).
@@ -11520,13 +11523,72 @@ const MR_LATE_CONT = 30;
 function mrMin(t) { const [h, m] = String(t || '').slice(0, 5).split(':').map(Number); return (h || 0) * 60 + (m || 0); }
 function mrClock(min) { const m = ((min % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
 function mrDur(min) { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`; }
-// How late a start time is against the 6 AM / 2 PM / 10 PM pattern.
+// ── Charts (v129) ──
+// Plain SVG drawn from the same numbers as the tables, so they print and save
+// to PDF with the page. Grey bars, with the bar the chart is about in blue.
+const MR_BLUE = '#0b5fa8', MR_GREY = '#b8c2cf', MR_INK = '#16283c', MR_DIM = '#647182';
+function mrCut(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+// Horizontal bars: rows = [{ label, value, text, accent }]. With no accent set, the largest bar is blue.
+function mrChartH(title, rows, note) {
+  rows = (rows || []).filter(r => r && Number.isFinite(r.value));
+  if (!rows.length) return '';
+  const W = 480, rowH = 17, top = 26, left = 150, right = 96;
+  const H = top + rows.length * rowH + (note ? 22 : 6);
+  const max = Math.max(...rows.map(r => r.value)) || 1;
+  const anyAccent = rows.some(r => r.accent);
+  const big = rows.reduce((m, r, i) => r.value > rows[m].value ? i : m, 0);
+  const bw = W - left - right;
+  const bars = rows.map((r, i) => {
+    const y = top + i * rowH - 2, w = Math.max(r.value > 0 ? 2 : 0, r.value / max * bw);
+    const fill = (anyAccent ? r.accent : i === big) ? MR_BLUE : MR_GREY;
+    return `<text x="${left - 8}" y="${y + 13}" text-anchor="end" font-size="10" fill="${MR_INK}">${esc(mrCut(r.label, 26))}</text>` +
+      `<rect x="${left}" y="${y + 4}" width="${w.toFixed(1)}" height="11" rx="2" fill="${fill}"><title>${esc(r.label)}: ${esc(r.text)}</title></rect>` +
+      `<text x="${(left + w + 6).toFixed(1)}" y="${y + 13}" font-size="9.5" fill="${MR_INK}">${esc(r.text)}</text>`;
+  }).join('');
+  return `<figure class="mr-chart"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(title)}" font-family="Segoe UI,Arial,Helvetica,sans-serif">` +
+    `<text x="0" y="15" font-size="12" font-weight="700" fill="${MR_INK}">${esc(title)}</text>` +
+    `<line x1="${left}" x2="${left}" y1="${top}" y2="${top + rows.length * rowH}" stroke="#cdd5e0"/>${bars}` +
+    (note ? `<text x="0" y="${H - 6}" font-size="9" fill="${MR_DIM}">${esc(note)}</text>` : '') + `</svg></figure>`;
+}
+// Columns over time: rows = [{ label, value, text }] oldest first; the last one is blue.
+function mrChartV(title, rows, note) {
+  rows = (rows || []).filter(r => r && Number.isFinite(r.value));
+  if (!rows.length) return '';
+  const W = 480, H = 140 + (note ? 14 : 0), top = 34, base = 112, left = 10, right = 10;
+  const max = Math.max(...rows.map(r => r.value)) || 1;
+  const band = (W - left - right) / rows.length, bw = Math.min(64, band * 0.6);
+  const many = rows.length > 8;
+  const cols = rows.map((r, i) => {
+    const h = r.value > 0 ? Math.max(2, r.value / max * (base - top)) : 0;
+    const x = left + i * band + (band - bw) / 2, cx = x + bw / 2;
+    return `<rect x="${x.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${i === rows.length - 1 ? MR_BLUE : MR_GREY}"><title>${esc(r.label)}: ${esc(r.text)}</title></rect>` +
+      (many ? '' : `<text x="${cx.toFixed(1)}" y="${(base - h - 6).toFixed(1)}" text-anchor="middle" font-size="10" fill="${MR_INK}">${esc(r.text)}</text>`) +
+      ((!many || i % Math.ceil(rows.length / 8) === 0 || i === rows.length - 1) ? `<text x="${cx.toFixed(1)}" y="${base + 14}" text-anchor="middle" font-size="9.5" fill="${MR_DIM}">${esc(r.label)}</text>` : '');
+  }).join('');
+  return `<figure class="mr-chart"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(title)}" font-family="Segoe UI,Arial,Helvetica,sans-serif">` +
+    `<text x="0" y="15" font-size="12" font-weight="700" fill="${MR_INK}">${esc(title)}</text>` +
+    `<line x1="${left}" x2="${W - right}" y1="${base}" y2="${base}" stroke="#9aa6b5"/>${cols}` +
+    (note ? `<text x="0" y="${H - 4}" font-size="9" fill="${MR_DIM}">${esc(note)}</text>` : '') + `</svg></figure>`;
+}
+function mrCharts(...figs) { const f = figs.filter(Boolean); return f.length ? `<div class="mr-charts">${f.join('')}</div>` : ''; }
+function mrShortPeriod(p) { return `${srShortDate(p.start)}–${srShortDate(p.end)}`; }
+
+// How late a start time is against the 6 AM / 2 PM / 10 PM pattern. A start
+// belongs to the NEAREST shift start: 6:20 AM is 20 minutes late for 6 AM,
+// 1:00 PM is early for 2 PM (not 7 hours late for 6 AM), 9:00 AM is 3 hours
+// late for 6 AM. Exactly half way (10 AM, 6 PM, 2 AM) counts as late.
 function mrLateBy(startHHMM) {
   const m = mrMin(startHHMM);
-  let sched = -1;
-  MR_SHIFT_STARTS.forEach(s => { if (m >= s) sched = s; });
-  if (sched < 0) return { sched: MR_SHIFT_STARTS[MR_SHIFT_STARTS.length - 1], minutes: m + 1440 - MR_SHIFT_STARTS[MR_SHIFT_STARTS.length - 1], dayBefore: true };
-  return { sched, minutes: m - sched, dayBefore: false };
+  const S = MR_SHIFT_STARTS;
+  let prev = -1;
+  S.forEach(x => { if (m >= x) prev = x; });
+  const dayBefore = prev < 0;
+  const prevAbs = dayBefore ? S[S.length - 1] - 1440 : prev;          // 10 PM the day before
+  const next = S.find(x => x > m);
+  const nextAbs = next !== undefined ? next : S[0] + 1440;               // 6 AM the next day
+  const late = m - prevAbs, early = nextAbs - m;
+  if (late <= early) return { sched: ((prevAbs % 1440) + 1440) % 1440, minutes: late, dayBefore, early: false };
+  return { sched: nextAbs % 1440, minutes: 0, dayBefore: false, early: true, earlyBy: early };
 }
 // Every late start in the report, from the same rows as the rest of the report.
 function mrLateness(P, allComputed) {
@@ -11811,7 +11873,8 @@ function mrGenerate() {
   const opts = {
     showPay: srCanSeePay() && document.getElementById('mr-opt-pay').checked,
     appendix: document.getElementById('mr-opt-appendix').checked,
-    late: document.getElementById('mr-opt-late').checked
+    late: document.getElementById('mr-opt-late').checked,
+    charts: document.getElementById('mr-opt-charts').checked
   };
   const meta = {
     generatedBy: _currentUser ? (_currentUser.name || _currentUser.username || '') : '',
@@ -11868,6 +11931,24 @@ function mrReportHtml(rep, opts, meta) {
     <div class="sr-key">Staff = people with hours in that period. Total staff = different people across all periods. Overtime follows the current rule: ${esc(rep.rule)}.</div>
     ${mrFoot(meta, 'summary')}</section>`;
 
+  // Charts at a glance (v129) — one page, so the other pages keep their length.
+  if (opts.charts !== false) {
+    const earnersC = rep.persons.filter(a => a.ot > 0).sort((a, b) => b.ot - a.ot);
+    const L = rep.late;
+    h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Charts at a glance')}
+    ${mrCharts(
+      mrChartV(`Overtime hours per pay period (${mrH(T.ot)} in all)`, rep.periods.map(p => ({ label: mrShortPeriod(p), value: p.ot, text: `${mrH(p.ot)} · ${mrPct(p.ot, p.hours)}` })), 'Blue = the latest pay period. Label = overtime hours · share of hours worked.'),
+      mrChartV(`Hours worked per pay period (${mrH(T.hours)} in all)`, rep.periods.map(p => ({ label: mrShortPeriod(p), value: p.hours, text: mrH(p.hours) })), 'Blue = the latest pay period.'))}
+    ${mrCharts(
+      mrChartH('Overtime hours by location', rep.locations.filter(l => l.hours > 0).slice().sort((a, b) => b.ot - a.ot).map(l => ({ label: l.name, value: l.ot, text: `${mrH(l.ot)} · ${mrPct(l.ot, l.hours)}` })), 'Label = overtime hours · share of that location\'s hours.'),
+      earnersC.length ? mrChartH(`Overtime hours by person${earnersC.length > 10 ? ' (top 10)' : ''}`, earnersC.slice(0, 10).map(a => ({ label: mrName(a.staff), value: a.ot, text: mrH(a.ot) }))) : '')}
+    ${opts.late !== false && L.total ? mrCharts(
+      mrChartH('Late starts by house', L.byHouse.slice().sort((a, b) => b.count - a.count).map(b => ({ label: b.house, value: b.count, text: `${b.count} · ${mrDur(b.minutes)}` })), 'Label = late starts · time late in all (15+ minutes after 6 AM, 2 PM or 10 PM).'),
+      mrChartH(`Late starts by person${L.byPerson.length > 10 ? ' (top 10)' : ''}`, L.byPerson.slice(0, 10).map(x => ({ label: x.name, value: x.count, text: `${x.count} · ${mrDur(x.minutes)}` })))) : ''}
+    <div class="sr-key">Charts are drawn from the same figures as the tables in this report. More charts are on the overtime rule check and the locations and fatigue pages.</div>
+    ${mrFoot(meta, 'charts')}</section>`;
+  }
+
   // Page 2 — locations and who earns overtime
   const earners = rep.persons.filter(a => a.ot > 0).sort((a, b) => b.ot - a.ot);
   h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Hours and overtime')}
@@ -11892,6 +11973,7 @@ function mrReportHtml(rep, opts, meta) {
     <div class="sr-h" style="margin-top:12px">Overtime rule — business and legal check</div>
     <p class="mr-p"><b>The rule the system uses now:</b> overtime after ${esc(rep.rule)}. The system does exactly what this rule says; this page asks whether the rule itself meets the law.</p>
     <p class="mr-p"><b>What the law allows:</b> under the federal Fair Labor Standards Act a group home must pay overtime after 40 hours in a 7-day workweek. The alternative is the "8 and 80" method — overtime for hours over 8 in a workday and over 80 in a 14-day period — and only with a prior agreement with the employees. Pennsylvania allows the same 8 and 80 option (Act 109 of 2012). Hours for the same employer at different locations are normally added together.</p>
+    <div class="${opts.charts !== false ? 'mr-charts' : ''}"><div>
     <table class="sr-table sr-table-lg" style="max-width:6.2in"><thead><tr><th>Measure (hourly staff)</th><th class="sr-num">These dates</th></tr></thead><tbody>
       <tr><td>Hours worked above 40 in a workweek</td><td class="sr-num"><b>${mrH(T.over40)}</b></td></tr>
       <tr><td>Overtime hours paid under the current rule</td><td class="sr-num"><b>${mrH(T.ot)}</b></td></tr>
@@ -11899,6 +11981,13 @@ function mrReportHtml(rep, opts, meta) {
       ${rep.homeFirst ? `<tr><td>Overtime if every location counted toward the first ${rep.threshold} hours</td><td class="sr-num">${mrH(T.allLoc)} <span class="sr-dim">(${mrH(Math.max(0, T.allLoc - T.ot))} more than paid)</span></td></tr>` : ''}
       ${rep.is14 ? `<tr><td>Estimated overtime under 8 and 80 (over 8 in a day or over 80 in the period, whichever is more)</td><td class="sr-num">about ${mrH(T.e880)} <span class="sr-dim">(${mrH(Math.max(0, T.e880 - T.ot))} more than paid)</span></td></tr>` : ''}
     </tbody></table>
+    </div>${opts.charts !== false ? (
+      mrChartH('Overtime paid against what other methods would count', [
+        { label: 'Paid (current rule)', value: T.ot, text: mrH(T.ot), accent: true },
+        { label: 'Over 40 in a workweek', value: T.over40, text: mrH(T.over40) },
+        rep.homeFirst ? { label: 'All locations counted', value: T.allLoc, text: mrH(T.allLoc) } : null,
+        rep.is14 ? { label: '8 and 80 estimate', value: T.e880, text: 'about ' + mrH(T.e880) } : null
+      ], 'Blue = overtime hours paid. Grey = what the other methods would count.')) : ''}</div>
     ${gapList.length ? `<div class="sr-h" style="margin-top:12px">${esc(G.people)} with hours above 40 in a workweek not paid as overtime</div>
     <table class="sr-table"><thead><tr><th>${esc(G.person)}</th><th>Home location</th><th class="sr-num">Hours above 40 in a workweek</th><th class="sr-num">Overtime paid</th><th class="sr-num">Not paid as overtime</th><th class="sr-num">Periods affected</th></tr></thead><tbody>
     ${gapList.map(a => `<tr><td class="sr-nw"><b>${esc(mrName(a.staff))}</b></td><td class="sr-nw">${esc(a.staff.loc || '—')}</td><td class="sr-num">${mrH(a.over40)}</td><td class="sr-num">${mrH(a.ot)}</td><td class="sr-num"><b>${mrH(a.gap)}</b></td><td class="sr-num">${a.gapPeriods} of ${n}</td></tr>`).join('')}
@@ -11918,6 +12007,9 @@ function mrReportHtml(rep, opts, meta) {
     <tr class="sr-tot"><td colspan="3">TOTAL</td><td class="sr-num">${mrH(T.awayHours)}</td><td class="sr-num">${mrH(T.hours)}</td><td class="sr-num">${mrPct(T.awayHours, T.hours)}</td><td></td></tr>
     </tbody></table>
     ${rep.homeFirst ? `<div class="sr-key">Under the current rule, hours at another location count as regular time until the person has ${rep.threshold} hours at their home location. Regular hours at another location are paid at that location's rate and overtime at the home location's rate; when one person has different rates in the same week, the law normally bases the overtime premium on a weighted average — include this in the review with counsel.</div>` : ''}` : '<div class="mr-note">Nobody worked away from their home location in these dates.</div>'}
+    ${opts.charts !== false ? mrCharts(
+      away.length ? mrChartH(`Hours at other locations${away.length > 10 ? ' (top 10)' : ''}`, away.slice(0, 10).map(a => ({ label: mrName(a.staff), value: a.awayHours, text: `${mrH(a.awayHours)} · ${mrPct(a.awayHours, a.total)}` })), 'Label = hours away · share of that person\'s hours.') : '',
+      rep.long16By.length ? mrChartH(`Shifts of 16 hours or more${rep.long16By.length > 10 ? ' (top 10)' : ''}`, rep.long16By.slice(0, 10).map(a => ({ label: mrName(a.staff), value: a.long16, text: String(a.long16) }))) : '') : ''}
     <div class="sr-h" style="margin-top:14px">Long shifts, days in a row and fatigue</div>
     <ul class="mr-list">
       <li><b>${T.long16} single shift${T.long16 === 1 ? '' : 's'} of 16 hours or more</b>${T.long16 ? ` (${rep.periods.map(p => p.long16).join(', ')} by period). Most often: ${rep.long16By.slice(0, 7).map(a => `${esc(mrName(a.staff))} (${a.long16})`).join(', ')}.` : '.'}</li>
@@ -11934,7 +12026,7 @@ function mrReportHtml(rep, opts, meta) {
     const schedText = x => `${mrClock(x.sched)}${x.dayBefore ? ' (day before)' : ''}`;
     h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Lateness')}
     <div class="sr-h" style="margin-top:12px">Lateness by house</div>
-    <p class="mr-p"><b>Rule:</b> house shifts start at 6:00 AM, 2:00 PM and 10:00 PM. A start ${L.graceMin} minutes or more after the shift start is late, however late it is. Times are the ones on the signed time log sheets. Not counted: Office shifts, rejected shifts, and a shift that carries straight on from the same person's previous shift (within ${MR_LATE_CONT} minutes, such as the second half of a double).</p>
+    <p class="mr-p"><b>Rule:</b> house shifts start at 6:00 AM, 2:00 PM and 10:00 PM. Each recorded start is measured from the nearest of these. A start ${L.graceMin} minutes or more after it is late, however late it is; a start before it (arriving early) is not late. Times are the ones on the signed time log sheets. Not counted: Office shifts, rejected shifts, and a shift that carries straight on from the same person's previous shift (within ${MR_LATE_CONT} minutes, such as the second half of a double).</p>
     ${L.total ? `<div class="sr-tiles">
       <div class="sr-tile"><div class="sr-tile-l">Late starts</div><div class="sr-tile-v">${L.total}</div><div class="sr-tile-s">${L.graceMin}+ minutes after the start</div></div>
       <div class="sr-tile"><div class="sr-tile-l">Time late in all</div><div class="sr-tile-v">${esc(mrDur(L.minutes))}</div><div class="sr-tile-s">average ${esc(mrDur(L.minutes / L.total))}</div></div>

@@ -34,6 +34,10 @@ eval(extractConst('const MR_GROUPS = {', '\n};').replace('const MR_GROUPS', 'glo
   const a = html.indexOf('const MR_SHIFT_STARTS'), b = html.indexOf('\n', html.indexOf('const MR_LATE_CONT'));
   eval(html.slice(a, b).replace('const MR_SHIFT_STARTS', 'global.MR_SHIFT_STARTS').replace('const MR_LATE_MIN', 'global.MR_LATE_MIN').replace('const MR_LATE_CONT', 'global.MR_LATE_CONT'));
 }
+{
+  const a = html.indexOf('const MR_BLUE'), b = html.indexOf('\n', a);
+  eval(html.slice(a, b).replace('const MR_BLUE', 'global.MR_BLUE').replace(', MR_GREY', '; global.MR_GREY').replace(', MR_INK', '; global.MR_INK').replace(', MR_DIM', '; global.MR_DIM'));
+}
 
 
 eval(extractFunctions([
@@ -42,7 +46,7 @@ eval(extractFunctions([
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice',
   'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', '$fmt', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrLateness', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrLateness', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
   'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
 ]));
 global.ASO_LOGO = 'data:image/png;base64,';
@@ -201,14 +205,21 @@ global.PAY_CONFIG = { ...PAY_CONFIG, otByLocation: true };
 
 console.log('\nOn paper:\n');
 const htmlOut = mrReportHtml(D, { showPay: true, appendix: true }, { generatedAt: '12/02/2026, 11:45 AM', generatedBy: 'Admin', rangeText: '09/27/2026 – 10/24/2026' });
-check('seven pages: summary, hours, rule check, locations and fatigue, lateness, issues, each person', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 7);
+check('eight pages: summary, charts, hours, rule check, locations and fatigue, lateness, issues, each person', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 8);
 check('no "undefined" or "NaN" anywhere in the report', !/undefined|NaN/.test(htmlOut));
 check('the group, the dates and the rule are printed', htmlOut.includes('DSP staff — houses') && htmlOut.includes('09/27/2026 – 10/24/2026') && htmlOut.includes(otRuleText()));
 check('overtime pay is shown when asked', htmlOut.includes('Overtime pay'));
+check('charts are drawn: a charts page (periods, locations, people, lateness), the rule check, and locations and fatigue', (htmlOut.match(/<figure class="mr-chart">/g) || []).length >= 7 && htmlOut.includes('Charts at a glance'));
+check('every chart has a title for screen readers and no blank values', (htmlOut.match(/<svg [^>]*aria-label="[^"]+"/g) || []).length === (htmlOut.match(/<figure class="mr-chart">/g) || []).length);
+const noCharts = mrReportHtml(D, { showPay: false, appendix: true, charts: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
+check('no charts and no charts page when the Charts box is off', !noCharts.includes('mr-chart') && !noCharts.includes('Charts at a glance'));
+check('a chart bar is as long as its number (largest = full width, half = half)', (() => { const c = mrChartH('t', [{ label: 'a', value: 10, text: '10' }, { label: 'b', value: 5, text: '5' }]); const w = [...c.matchAll(/<rect x="150" y="\d+" width="([\d.]+)"/g)].map(m => +m[1]); return w.length === 2 && near(w[1] * 2, w[0]); })());
+check('a chart with only zeros draws no bars and no NaN', (() => { const c = mrChartH('t', [{ label: 'a', value: 0, text: '0' }]); return !/NaN/.test(c) && /width="0\.0"/.test(c); })());
+check('the blue bar is the one the chart is about (overtime paid)', /Paid \(current rule\)[\s\S]*?fill="#0b5fa8"/.test(htmlOut));
 const noPay = mrReportHtml(D, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
-check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
+check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 7);
 const noLate = mrReportHtml(D, { showPay: false, appendix: false, late: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
-check('no lateness page when that box is off', !noLate.includes('Lateness by house') && (noLate.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 5);
+check('no lateness page when that box is off', !noLate.includes('Lateness by house') && (noLate.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
 {
   const evil = S('S10', '<b>x', 'y', 'DSP', 'Office');
   global.SHIFTS = SHIFTS.concat([sh('S10', '2026-10-13', 'Office', '09:00', '13:00')]);
@@ -231,7 +242,11 @@ check('6:10 AM is not late (under 15 minutes)', mrLateBy('06:10').minutes === 10
 check('2:15 PM is late by 15 minutes', mrLateBy('14:15').sched === 840 && mrLateBy('14:15').minutes === 15);
 check('11:00 PM is 1 hour after 10 PM', mrLateBy('23:00').sched === 1320 && mrLateBy('23:00').minutes === 60);
 check('12:30 AM belongs to 10 PM the day before (2 h 30 min)', mrLateBy('00:30').dayBefore === true && mrLateBy('00:30').minutes === 150);
-check('7:00 PM is 5 hours after 2 PM', mrLateBy('19:00').sched === 840 && mrLateBy('19:00').minutes === 300);
+check('1:00 PM is early for 2 PM — not 7 hours late for 6 AM', mrLateBy('13:00').minutes === 0 && mrLateBy('13:00').early === true && mrLateBy('13:00').sched === 840);
+check('9:00 AM is 3 hours late for 6 AM', mrLateBy('09:00').sched === 360 && mrLateBy('09:00').minutes === 180);
+check('10:00 AM, exactly half way, counts as 4 hours late', mrLateBy('10:00').minutes === 240);
+check('5:45 AM is early for 6 AM, not 7 h 45 min late for 10 PM', mrLateBy('05:45').minutes === 0 && mrLateBy('05:45').early === true);
+check('9:30 PM is early for 10 PM', mrLateBy('21:30').minutes === 0);
 check('6:00 AM exactly is on time', mrLateBy('06:00').minutes === 0);
 check('durations read plainly', mrDur(25) === '25 min' && mrDur(150) === '2 h 30 min' && mrDur(60) === '1 h 00 min');
 {

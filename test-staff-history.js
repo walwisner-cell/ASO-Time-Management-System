@@ -30,6 +30,10 @@ function extractFunctions(names) {
   const a = html.indexOf('const MR_SHIFT_STARTS'), b = html.indexOf('\n', html.indexOf('const MR_LATE_CONT'));
   eval(html.slice(a, b).replace('const MR_SHIFT_STARTS', 'global.MR_SHIFT_STARTS').replace('const MR_LATE_MIN', 'global.MR_LATE_MIN').replace('const MR_LATE_CONT', 'global.MR_LATE_CONT'));
 }
+{
+  const a = html.indexOf('const MR_BLUE'), b = html.indexOf('\n', a);
+  eval(html.slice(a, b).replace('const MR_BLUE', 'global.MR_BLUE').replace(', MR_GREY', '; global.MR_GREY').replace(', MR_INK', '; global.MR_INK').replace(', MR_DIM', '; global.MR_DIM'));
+}
 
 eval(extractFunctions([
   'srLeaveOn', 'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex', 'getPeriodForDate', 'fmtPeriod',
@@ -39,7 +43,7 @@ eval(extractFunctions([
   'otByLocationOn', 'otRuleText', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice', 'srBuildHouseDays',
   'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrLateness', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport'
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrLateness', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport'
 ]));
 
 let passed = 0, failed = 0;
