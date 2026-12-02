@@ -11678,6 +11678,13 @@ function mrLateBy(startHHMM) {
 // person arrived, or about then). "Also on duty" = anyone else working there
 // in the gap (a double shift, or the second staff on the shift). "No one
 // recorded" = minutes of the gap with nobody at the house on the sheets.
+// v136 — overlapping intervals merged into one list (sorted, no overlaps).
+function mrMerge(iv) {
+  const s = iv.filter(x => x[1] > x[0]).map(x => [x[0], x[1]]).sort((a, b) => a[0] - b[0]);
+  const out = [];
+  s.forEach(x => { const l = out[out.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else out.push(x); });
+  return out;
+}
 function mrUnion(iv) {
   const s = iv.filter(x => x[1] > x[0]).sort((a, b) => a[0] - b[0]);
   let total = 0, cs = null, ce = null;
@@ -11697,13 +11704,18 @@ function mrCoverage(house, S, A, lateStaffId, atHouse, absStart, absEnd) {
     const nm = names[s.staff] || s.staff;
     if (st < S && en <= A + 60) {
       stayIv.push([from, to]);
-      coveredBy.push({ staffId: s.staff, name: nm, until: s.end, minutes: to - from });
+      coveredBy.push({ staffId: s.staff, name: nm, until: s.end, minutes: to - from, iv: [from, to] });
     } else if (!onDuty.some(o => o.staffId === s.staff)) onDuty.push({ staffId: s.staff, name: nm, start: s.start, end: s.end });
   });
   const gap = A - S;
   const coveredMin = Math.min(gap, mrUnion(stayIv));
-  const emptyMin = Math.max(0, gap - mrUnion(anyIv));
-  return { coveredBy, onDuty, coveredMin, emptyMin };
+  // v136 — the exact clock times with nobody recorded, so a house total counts
+  // each minute once (two staff late for the same shift share the same gap).
+  const emptyIv = []; let t = S;
+  mrMerge(anyIv).forEach(([a, b]) => { if (a > t) emptyIv.push([t, Math.min(a, A)]); t = Math.max(t, b); });
+  if (t < A) emptyIv.push([t, A]);
+  const emptyMin = emptyIv.reduce((s, x) => s + x[1] - x[0], 0);
+  return { coveredBy, onDuty, coveredMin, emptyMin, emptyIv, stayIv: mrMerge(stayIv), gapIv: [S, A] };
 }
 // Every late start in the report, from the same rows as the rest of the report.
 function mrLateness(P, allComputed) {
@@ -11749,16 +11761,38 @@ function mrLateness(P, allComputed) {
   const byPerson = Object.values(group(it => it.staffId)).map(list => ({ staffId: list[0].staffId, name: list[0].name, home: list[0].home, count: list.length,
     minutes: list.reduce((a, x) => a + x.minutes, 0), worst: Math.max(...list.map(x => x.minutes)), houses: [...new Set(list.map(x => x.house))].sort() }))
     .sort((a, b) => b.count - a.count || b.minutes - a.minutes || a.name.localeCompare(b.name));
-  byHouse.forEach(b => { b.emptyMin = b.items.reduce((a, x) => a + x.emptyMin, 0); b.coveredMin = b.items.reduce((a, x) => a + x.coveredMin, 0); });
+  // v136 — clock time at each house, each minute counted once.
+  const dayISO = m => srAddDays('2000-01-01', Math.floor(m / 1440));
+  const gaps = [];
+  byHouse.forEach(b => {
+    b.emptyMin = mrUnion(b.items.reduce((a, x) => a.concat(x.emptyIv), []));
+    b.coveredMin = mrUnion(b.items.reduce((a, x) => a.concat(x.stayIv), []));
+    b.gapMin = mrUnion(b.items.map(x => x.gapIv));
+    mrMerge(b.items.reduce((a, x) => a.concat(x.emptyIv), [])).forEach(([from, to]) => {
+      const there = (atHouse[b.house] || []).map(s => ({ s, st: absStart(s), en: absEnd(s) }));
+      const before = there.filter(o => o.en <= from && o.en >= from - 1440);
+      const lastEnd = before.length ? Math.max(...before.map(o => o.en)) : null;
+      const lastOut = lastEnd === null ? [] : before.filter(o => o.en === lastEnd).map(o => ({ name: nameOf[o.s.staff] || o.s.staff, at: lastEnd }));
+      const nextIn = there.filter(o => o.st === to).map(o => ({ name: nameOf[o.s.staff] || o.s.staff, at: to }));
+      gaps.push({ house: b.house, date: dayISO(from), day: srDayName(dayISO(from)), from, to, minutes: to - from,
+        fromText: mrClock(from), toText: mrClock(to) + (dayISO(to) !== dayISO(from) ? ' (next day)' : ''),
+        lastOut: lastOut.map(o => o.name), lastOutAt: lastEnd === null ? '' : mrClock(lastEnd) + (dayISO(lastEnd) !== dayISO(from) ? ' (day before)' : ''),
+        nextIn: [...new Set(nextIn.map(o => o.name))],
+        late: [...new Set(b.items.filter(x => x.emptyIv.some(iv => iv[0] < to && iv[1] > from)).map(x => x.name))] });
+    });
+  });
+  gaps.sort((a, b) => a.from - b.from || a.house.localeCompare(b.house));
   const cov = {};
   items.forEach(it => it.coveredBy.forEach(c => {
-    const k = c.staffId; if (!cov[k]) cov[k] = { staffId: k, name: c.name, times: 0, minutes: 0, forWhom: new Set(), houses: new Set() };
-    cov[k].times++; cov[k].minutes += c.minutes; cov[k].forWhom.add(it.name); cov[k].houses.add(it.house);
+    const k = c.staffId; if (!cov[k]) cov[k] = { staffId: k, name: c.name, times: 0, ivs: [], forWhom: new Set(), houses: new Set() };
+    cov[k].times++; cov[k].ivs.push(c.iv || [0, c.minutes]); cov[k].forWhom.add(it.name); cov[k].houses.add(it.house);
   }));
-  const coverers = Object.values(cov).map(c => ({ ...c, forWhom: [...c.forWhom].sort(), houses: [...c.houses].sort() }))
+  // v136 — the time each person stayed over, counted once even when two staff were late for the same shift.
+  const coverers = Object.values(cov).map(({ ivs, ...c }) => ({ ...c, minutes: mrUnion(ivs), forWhom: [...c.forWhom].sort(), houses: [...c.houses].sort() }))
     .sort((a, b) => b.minutes - a.minutes || b.times - a.times || a.name.localeCompare(b.name));
   return { items, byHouse, byPerson, coverers, total: items.length, minutes: items.reduce((a, x) => a + x.minutes, 0),
-           coveredMin: items.reduce((a, x) => a + x.coveredMin, 0), emptyMin: items.reduce((a, x) => a + x.emptyMin, 0),
+           coveredMin: byHouse.reduce((a, b) => a + b.coveredMin, 0), emptyMin: byHouse.reduce((a, b) => a + b.emptyMin, 0),
+           gapMin: byHouse.reduce((a, b) => a + b.gapMin, 0), gaps,
            noCover: items.filter(x => x.emptyMin > 0).length,
            toCheck: items.filter(x => x.check).length,
            perPeriod: P.map((_, i) => items.filter(x => x.period === i).length), graceMin: MR_LATE_MIN };
@@ -12078,7 +12112,7 @@ function mrCoverText(x) {
   x.coveredBy.forEach(c => parts.push(`<b>${esc(c.name)}</b> stayed until ${esc(srTime(c.until))} (${esc(mrDur(c.minutes))})`));
   if (!x.coveredBy.length) parts.push('<span class="sr-dim">No one stayed over</span>');
   if (x.onDuty.length) parts.push(`also on duty: ${x.onDuty.map(o => esc(o.name)).join(', ')}`);
-  if (x.emptyMin > 0) parts.push(`<span class="sr-flag">no one recorded at the house for ${esc(mrDur(x.emptyMin))}</span>`);
+  if (x.emptyMin > 0) parts.push(`<span class="sr-flag">no one recorded at the house ${(x.emptyIv || []).map(iv => `${esc(mrClock(iv[0]))} – ${esc(mrClock(iv[1]))}`).join(', ')} (${esc(mrDur(x.emptyMin))})</span>`);
   return parts.join('; ');
 }
 function mrCoverPlain(x) {
@@ -12242,13 +12276,20 @@ function mrReportHtml(rep, opts, meta) {
       <div class="sr-tile"><div class="sr-tile-l">Late starts</div><div class="sr-tile-v">${L.total}</div><div class="sr-tile-s">${L.graceMin}+ minutes after the start</div></div>
       <div class="sr-tile"><div class="sr-tile-l">Time late in all</div><div class="sr-tile-v">${esc(mrDur(L.minutes))}</div><div class="sr-tile-s">average ${esc(mrDur(L.minutes / L.total))}</div></div>
       <div class="sr-tile"><div class="sr-tile-l">People late</div><div class="sr-tile-v">${L.byPerson.length}</div><div class="sr-tile-s">${L.byPerson.filter(x => x.count >= 3).length} late 3 times or more</div></div>
-      <div class="sr-tile"><div class="sr-tile-l">Covered by staff staying over</div><div class="sr-tile-v">${esc(mrDur(L.coveredMin))}</div><div class="sr-tile-s">of ${esc(mrDur(L.minutes))} late</div></div>
-      <div class="sr-tile"><div class="sr-tile-l">No one recorded at the house</div><div class="sr-tile-v">${esc(mrDur(L.emptyMin))}</div><div class="sr-tile-s">in ${L.noCover} late start${L.noCover === 1 ? '' : 's'}</div></div>
+      <div class="sr-tile"><div class="sr-tile-l">Covered by staff staying over</div><div class="sr-tile-v">${esc(mrDur(L.coveredMin))}</div><div class="sr-tile-s">of ${esc(mrDur(L.gapMin))} waiting for late staff</div></div>
+      <div class="sr-tile"><div class="sr-tile-l">No one recorded at the house</div><div class="sr-tile-v">${esc(mrDur(L.emptyMin))}</div><div class="sr-tile-s">${L.gaps.length} time${L.gaps.length === 1 ? '' : 's'}, listed below</div></div>
     </div>
     <table class="sr-table"><thead><tr><th>House</th>${perCols ? rep.periods.map(p => `<th class="sr-num">${esc(p.label)}</th>`).join('') : ''}<th class="sr-num">Late starts</th><th class="sr-num">Time late</th><th class="sr-num">Covered by stay-over</th><th class="sr-num">No one recorded</th><th class="sr-num">People</th></tr></thead><tbody>
     ${L.byHouse.map(b => `<tr><td class="sr-nw"><b>${esc(b.house)}</b></td>${perCols ? b.perPeriod.map(c => `<td class="sr-num">${c}</td>`).join('') : ''}<td class="sr-num"><b>${b.count}</b></td><td class="sr-num">${esc(mrDur(b.minutes))}</td><td class="sr-num">${esc(mrDur(b.coveredMin))}</td><td class="sr-num">${b.emptyMin > 0 ? '<b class="mr-bad">' + esc(mrDur(b.emptyMin)) + '</b>' : esc(mrDur(0))}</td><td class="sr-num">${b.staff}</td></tr>`).join('')}
     <tr class="sr-tot"><td>ALL HOUSES</td>${perCols ? L.perPeriod.map(c => `<td class="sr-num">${c}</td>`).join('') : ''}<td class="sr-num">${L.total}</td><td class="sr-num">${esc(mrDur(L.minutes))}</td><td class="sr-num">${esc(mrDur(L.coveredMin))}</td><td class="sr-num">${esc(mrDur(L.emptyMin))}</td><td class="sr-num">${L.byPerson.length}</td></tr>
     </tbody></table>
+    <div class="sr-key">Time late = each late person's minutes, added up (two staff late for the same shift count twice). Covered by stay-over and No one recorded = clock time at the house, each minute counted once.</div>
+    <div class="sr-h" style="margin-top:12px">Times with no one recorded at the house</div>
+    ${L.gaps.length ? `<table class="sr-table"><thead><tr><th>Date</th><th>House</th><th>No one recorded</th><th class="sr-num">Length</th><th>Last person out</th><th>Next person in (late)</th></tr></thead><tbody>
+    ${L.gaps.map(g => `<tr><td class="sr-nw"><b>${esc(g.day)}</b> ${esc(formatDateDisplay(g.date))}</td><td class="sr-nw">${esc(g.house)}</td><td class="sr-nw"><b>${esc(g.fromText)} – ${esc(g.toText)}</b></td><td class="sr-num"><b class="mr-bad">${esc(mrDur(g.minutes))}</b></td><td>${g.lastOut.length ? `${esc(g.lastOut.join(', '))}, left ${esc(g.lastOutAt)}` : '<span class="sr-dim">No shift recorded at the house in the 24 hours before</span>'}</td><td>${esc(g.nextIn.join(', ') || '—')}${g.late.filter(n => !g.nextIn.includes(n)).length ? `; also late: ${esc(g.late.filter(n => !g.nextIn.includes(n)).join(', '))}` : ''}</td></tr>`).join('')}
+    <tr class="sr-tot"><td colspan="3">ALL HOUSES</td><td class="sr-num">${esc(mrDur(L.emptyMin))}</td><td colspan="2"></td></tr>
+    </tbody></table>
+    <div class="sr-key">From the time log sheets: the house had no shift recorded between these times, while a shift there was waiting for a late start. Check the ADP punches of the last person out: if they stayed, correct their time sheet and the time leaves this list. If no one was there, it needs follow-up under the house's staffing and supervision requirements.</div>` : '<div class="mr-note">The time log sheets show someone at the house during every late start.</div>'}
     <div class="sr-h" style="margin-top:12px">Who was late</div>
     <table class="sr-table"><thead><tr><th>${esc(G.person)}</th><th>Home location</th><th>Houses where late</th><th class="sr-num">Late starts</th><th class="sr-num">Time late</th><th class="sr-num">Latest start</th></tr></thead><tbody>
     ${L.byPerson.map(x => `<tr><td class="sr-nw"><b>${esc(x.name)}</b>${x.count >= 3 ? ' <span class="sr-flag">3+ times</span>' : ''}</td><td class="sr-nw">${esc(x.home || '—')}</td><td>${esc(x.houses.join(', '))}</td><td class="sr-num"><b>${x.count}</b></td><td class="sr-num">${esc(mrDur(x.minutes))}</td><td class="sr-num">${esc(mrDur(x.worst))} late</td></tr>`).join('')}
@@ -12327,6 +12368,8 @@ function mrExportCSV() {
   csv += '\n' + line([`LATENESS (house shifts starting ${MR_LATE_MIN}+ minutes after 6 AM, 2 PM or 10 PM; time log sheet times)`]);
   csv += line(['House', 'Date', 'Day', 'Staff ID', 'Staff', 'Home location', 'Shift', 'Should start', 'Started', 'Finished', 'Minutes late', 'Who covered', 'Minutes covered by stay-over', 'Minutes with no one recorded at the house', 'Check']);
   rep.late.items.forEach(x => { csv += line([x.house, formatDateDisplay(x.date), x.day, x.staffId, x.name, x.home, x.type, mrClock(x.sched) + (x.dayBefore ? ' (day before)' : ''), srTime(x.start), srTime(x.end), Math.round(x.minutes), mrCoverPlain(x), Math.round(x.coveredMin), Math.round(x.emptyMin), x.check ? 'May be a planned partial shift' : '']); });
+  csv += line(['']) + line(['Times with no one recorded at the house', 'House', 'From', 'To', 'Minutes', 'Last person out', 'Left at', 'Next person in', 'Late staff']);
+  rep.late.gaps.forEach(g => { csv += line([formatDateDisplay(g.date), g.house, g.fromText, g.toText, Math.round(g.minutes), g.lastOut.join(', '), g.lastOutAt, g.nextIn.join(', '), g.late.join(', ')]); });
   csv += line(['']) + line(['Who covered', 'Covered for', 'Houses', 'Times', 'Minutes covered']);
   rep.late.coverers.forEach(c => { csv += line([c.name, c.forWhom.join(', '), c.houses.join(', '), c.times, Math.round(c.minutes)]); });
   if (!rep.late.items.length) csv += line(['No late starts']);

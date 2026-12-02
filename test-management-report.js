@@ -50,7 +50,7 @@ eval(extractFunctions([
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice',
   'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', '$fmt', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
   'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
 ]));
 global.ASO_LOGO = 'data:image/png;base64,';
@@ -284,7 +284,27 @@ check('durations read plainly', mrDur(25) === '25 min' && mrDur(150) === '2 h 30
   check('who covered: Ned Night stayed until 7:00 AM, 60 of 90 minutes; 30 minutes with no one', it('2026-10-18').coveredBy[0].name === 'Ned Night' && it('2026-10-18').coveredMin === 60 && it('2026-10-18').emptyMin === 30);
   check('totals: 80 minutes covered by staying over, 45 minutes with no one, in 2 late starts', L2.coveredMin === 80 && L2.emptyMin === 45 && L2.noCover === 2);
   check('the "Who covered" table: Ned Night 60 min, Cora Cover 20 min', L2.coverers.map(c => c.name + ' ' + c.minutes).join(',') === 'Ned Night 60,Cora Cover 20');
-  check('the line on the page reads plainly', mrCoverPlain(it('2026-10-18')) === 'Ned Night stayed until 7:00 AM (60 min)' && mrCoverText(it('2026-10-14')).includes('no one recorded at the house for 15 min'));
+  check('the line on the page reads plainly', mrCoverPlain(it('2026-10-18')) === 'Ned Night stayed until 7:00 AM (60 min)' && mrCoverText(it('2026-10-14')).includes('no one recorded at the house 2:00 PM – 2:15 PM (15 min)'));
+  // v136 — two staff late for the same shift share one gap: it is counted once, and listed with exact times.
+  global.STAFF = STAFF.concat([S('M1', 'Max', 'Also', 'DSP', 'Atima House'), S('P1', 'Pat', 'Prev', 'DSP', 'Atima House')]);
+  global.SHIFTS = SHIFTS.concat([sh('M1', '2026-10-14', 'Atima House', '14:30', '22:00'), sh('P1', '2026-10-14', 'Atima House', '06:00', '14:00')]);
+  const L3 = mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames).late;
+  const max = L3.items.find(x => x.name === 'Max Also');
+  check('Max is late too; on his own he waited 15 minutes with no one (2:00 – 2:15 PM, Lea arrived 2:15)', max && max.emptyMin === 15);
+  check('the shared 2:00 – 2:15 PM gap is counted once: Atima 15 min, all houses still 45 min (not 60)', L3.byHouse.find(b => b.house === 'Atima House').emptyMin === 15 && L3.emptyMin === 45);
+  check('two times with no one recorded are listed', L3.gaps.length === 2);
+  const g1 = L3.gaps[0], g2 = L3.gaps[1];
+  check('Atima 10/14 2:00 PM – 2:15 PM: Pat Prev left 2:00 PM, Lea Late in next, Max Also also late', g1.house === 'Atima House' && g1.date === '2026-10-14' && g1.fromText === '2:00 PM' && g1.toText === '2:15 PM' && g1.minutes === 15 && g1.lastOut.join() === 'Pat Prev' && g1.lastOutAt === '2:00 PM' && g1.nextIn.join() === 'Lea Late' && g1.late.includes('Max Also'));
+  check('Usene 10/18 7:00 AM – 7:30 AM: Ned Night left 7:00 AM, Lea Late in next', g2.house === 'Usene House' && g2.fromText === '7:00 AM' && g2.toText === '7:30 AM' && g2.lastOut.join() === 'Ned Night' && g2.nextIn.join() === 'Lea Late');
+  check('without Pat, the last person out is Lea Late, who left at 2:00 PM the day before', (() => { const keepSh3 = global.SHIFTS; global.SHIFTS = SHIFTS.filter(x => x.staff !== 'P1'); const g = mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames).late.gaps[0]; global.SHIFTS = keepSh3; return g.lastOut.join() === 'Lea Late' && g.lastOutAt === '2:00 PM (day before)'; })());
+  { const out3 = mrReportHtml(mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames), { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
+    check('the page lists the times with no one recorded, with last person out and next person in', out3.includes('Times with no one recorded at the house') && out3.includes('2:00 PM – 2:15 PM') && out3.includes('Pat Prev, left 2:00 PM'));
+    check('the tile says how many times, listed below', out3.includes('2 times, listed below')); }
+  // A person who stays over for two late staff on the same shift covered the time once.
+  global.STAFF = STAFF.concat([S('Z1', 'Zed', 'Late', 'DSP', 'Usene House')]);
+  global.SHIFTS = SHIFTS.concat([sh('Z1', '2026-10-18', 'Usene House', '07:30', '15:00')]);
+  const L5 = mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames).late;
+  check('Ned Night stayed over for two late staff on 10/18: 60 minutes counted once, not 120', L5.coverers.find(c => c.name === 'Ned Night').minutes === 60 && L5.coverers.find(c => c.name === 'Ned Night').times === 2 && L5.byHouse.find(b => b.house === 'Usene House').coveredMin === 60);
   global.STAFF = STAFF.filter(s => !['C1', 'C2', 'C3'].includes(s.id)); global.SHIFTS = SHIFTS.filter(s => !['C1', 'C2', 'C3'].includes(s.staff));
   check('four late starts are found (20 min, 15 min, 1 h, 1 h 30 min)', L.total === 4 && L.items.map(x => x.minutes).sort((a, b) => a - b).join() === '15,20,60,90');
   check('total time late = 3 h 05 min', L.minutes === 185 && mrDur(L.minutes) === '3 h 05 min');
