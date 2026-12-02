@@ -29,15 +29,17 @@ Since v127, a person's group is decided by the home location they had on the rep
 The report has eight pages. They print on letter paper in landscape.
 
 1. **Summary.** Who is included, the totals (staff, shifts, hours, overtime), "What management needs to know" in plain sentences, and one line per pay period, with the payroll status of each period.
-2. **Charts at a glance.** Overtime hours and hours worked per pay period, overtime by location, overtime by person (top 10), and late starts by house and by person. The overtime rule check and the locations and fatigue pages have their own charts too. You can turn the charts off with the "Charts" box.
-3. **Hours and overtime.** Hours and overtime at each location, period by period, and who was paid overtime.
-4. **House hours against allocation** (DSP report). Each house's allocated hours against the hours worked: Allocated, Worked, Short, Over and Difference, in total and for each pay period. See "House hours against allocation" below.
+2. **House hours against allocation** (DSP report). Each house's allocated hours against the hours worked: Allocated, Worked, Short, Over and Difference, in total and for each pay period. See "House hours against allocation" below.
+3. **Charts at a glance.** Overtime hours and hours worked per pay period, overtime by location, overtime by person (top 10), and late starts by house and by person. The overtime rule check and the locations and fatigue pages have their own charts too. You can turn the charts off with the "Charts" box.
+4. **Hours and overtime.** Hours and overtime at each location, period by period, and who was paid overtime.
 5. **Overtime rule check.** The rule the system uses now, and what federal and Pennsylvania law allow. It also shows how many hours were worked above 40 in a workweek but not paid as overtime, what overtime would be if every location counted, and an estimate under the "8 and 80" method.
 6. **Locations and fatigue.** Staff who worked at other locations, shifts of 16 hours or more, shifts longer than 16 hours, days with more than 24 hours on duty, 7 or more days in a row, and workweeks of 60 hours or more.
 7. **Lateness by house.** Late starts for each house and pay period, the people who were late (marked when it happened 3 times or more), and, for each house, a day-by-day list of names. Each entry shows when the shift should have started, when it did start, and how late it was. See "Lateness" below.
 8. **Each person.** Each person's totals. You can turn this page off.
 
 ## House hours against allocation
+
+This is the second page of the DSP report, right after the Summary.
 
 Each house has a number of staff on each shift: 1st 6 AM – 2 PM, 2nd 2 PM – 10 PM, 3rd 10 PM – 6 AM, 8 hours each.
 
@@ -121,4 +123,4 @@ That check used ASO's real staff data, so it is not part of the files in this up
 
 ## Tests
 
-`node test-management-report.js` runs 123 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.
+`node test-management-report.js` runs 124 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.

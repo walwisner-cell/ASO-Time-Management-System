@@ -12116,6 +12116,27 @@ function mrReportHtml(rep, opts, meta) {
     <div class="sr-key">Staff = people with hours in that period. Total staff = different people across all periods. Overtime follows the current rule: ${esc(rep.rule)}.</div>
     ${mrFoot(meta, 'summary')}</section>`;
 
+  // House hours against allocation (v133, second page since v135) — houses only, DSP report.
+  if (opts.staffing !== false && rep.staffing && rep.staffing.length) {
+    const SF = rep.staffing, sum = k => SF.reduce((a, x) => a + x[k], 0);
+    const diff = v => `${v >= 0 ? '+' : '−'}${mrH(Math.abs(v))}`;
+    const diffCell = v => Math.abs(v) < 0.005 ? mrH(0) : (v < 0 ? `<b class="mr-bad">${diff(v)}</b>` : `<b>${diff(v)}</b>`);
+    h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'House hours against allocation')}
+    <div class="sr-h" style="margin-top:12px">House hours against allocation</div>
+    <p class="mr-p"><b>Allocated</b> = staff on each shift (1st 6 AM – 2 PM, 2nd 2 PM – 10 PM, 3rd 10 PM – 6 AM, 8 hours each) × 8 hours × days. The staff per shift are set on the Locations page. <b>Worked</b> = the hours staff were recorded at the house. <b>Short</b> = hours a shift had fewer staff than allocated. <b>Over</b> = hours a shift had more staff than allocated. <b>Difference</b> = Worked − Allocated (the same as Over − Short).</p>
+    <table class="sr-table"><thead><tr><th>House</th><th class="sr-num">Staff per shift</th><th class="sr-num">Allocated</th><th class="sr-num">Worked</th><th class="sr-num">Short</th><th class="sr-num">Over</th><th class="sr-num">Difference</th></tr></thead><tbody>
+    ${SF.map(x => `<tr><td class="sr-nw"><b>${esc(x.house)}</b></td><td class="sr-num">${x.need.join(' / ')}${x.saved ? '' : ' <span class="sr-dim">(standard)</span>'}</td><td class="sr-num">${mrH(x.alloc)}</td><td class="sr-num"><b>${mrH(x.worked)}</b></td><td class="sr-num">${mrH(x.short)}</td><td class="sr-num">${mrH(x.over)}</td><td class="sr-num">${diffCell(x.worked - x.alloc)}</td></tr>`).join('')}
+    <tr class="sr-tot"><td colspan="2">ALL HOUSES</td><td class="sr-num">${mrH(sum('alloc'))}</td><td class="sr-num">${mrH(sum('worked'))}</td><td class="sr-num">${mrH(sum('short'))}</td><td class="sr-num">${mrH(sum('over'))}</td><td class="sr-num">${diff(sum('worked') - sum('alloc'))}</td></tr>
+    </tbody></table>
+    ${perCols ? `<div class="sr-h" style="margin-top:12px">By pay period — hours worked against allocated</div>
+    <table class="sr-table"><thead><tr><th>House</th>${rep.periods.map(p => `<th class="sr-num">${esc(p.label)}</th>`).join('')}</tr></thead><tbody>
+    ${SF.map(x => `<tr><td class="sr-nw"><b>${esc(x.house)}</b></td>${x.per.map(c => `<td class="sr-num"><b>${mrH(c.worked)}</b> of ${mrH(c.alloc)}<div>${diffCell(c.worked - c.alloc)}</div></td>`).join('')}</tr>`).join('')}
+    <tr class="sr-tot"><td>ALL HOUSES</td>${rep.periods.map((p, i) => { const w = SF.reduce((a, x) => a + x.per[i].worked, 0), al = SF.reduce((a, x) => a + x.per[i].alloc, 0); return `<td class="sr-num">${mrH(w)} of ${mrH(al)}<div>${diff(w - al)}</div></td>`; }).join('')}</tr>
+    </tbody></table>` : ''}
+    <div class="sr-key">Hours are staff-hours from the time log sheets, counted from 6 AM on the first day to 6 AM after the last, and include anyone recorded at the house (Office staff covering too). A minus difference means fewer hours were worked than allocated; a plus means more. The shift-by-shift detail is in the CSV.</div>
+    ${mrFoot(meta, 'staffing')}</section>`;
+  }
+
   // Charts at a glance (v129) — one page, so the other pages keep their length.
   if (opts.charts !== false) {
     const earnersC = rep.persons.filter(a => a.ot > 0).sort((a, b) => b.ot - a.ot);
@@ -12153,27 +12174,6 @@ function mrReportHtml(rep, opts, meta) {
     </tbody></table>
     <div class="sr-key">${earners.length} of ${rep.persons.length} ${esc(G.people)} were paid overtime. — = not on a timesheet that period. Average per week = total hours divided by the weeks the person was on a timesheet.</div>` : '<div class="mr-note">No overtime was paid in these dates.</div>'}
     ${mrFoot(meta, 'hours and overtime')}</section>`;
-
-  // Staffing against allocation (v133) — houses only, DSP report.
-  if (opts.staffing !== false && rep.staffing && rep.staffing.length) {
-    const SF = rep.staffing, sum = k => SF.reduce((a, x) => a + x[k], 0);
-    const diff = v => `${v >= 0 ? '+' : '−'}${mrH(Math.abs(v))}`;
-    const diffCell = v => Math.abs(v) < 0.005 ? mrH(0) : (v < 0 ? `<b class="mr-bad">${diff(v)}</b>` : `<b>${diff(v)}</b>`);
-    h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'House hours against allocation')}
-    <div class="sr-h" style="margin-top:12px">House hours against allocation</div>
-    <p class="mr-p"><b>Allocated</b> = staff on each shift (1st 6 AM – 2 PM, 2nd 2 PM – 10 PM, 3rd 10 PM – 6 AM, 8 hours each) × 8 hours × days. The staff per shift are set on the Locations page. <b>Worked</b> = the hours staff were recorded at the house. <b>Short</b> = hours a shift had fewer staff than allocated. <b>Over</b> = hours a shift had more staff than allocated. <b>Difference</b> = Worked − Allocated (the same as Over − Short).</p>
-    <table class="sr-table"><thead><tr><th>House</th><th class="sr-num">Staff per shift</th><th class="sr-num">Allocated</th><th class="sr-num">Worked</th><th class="sr-num">Short</th><th class="sr-num">Over</th><th class="sr-num">Difference</th></tr></thead><tbody>
-    ${SF.map(x => `<tr><td class="sr-nw"><b>${esc(x.house)}</b></td><td class="sr-num">${x.need.join(' / ')}${x.saved ? '' : ' <span class="sr-dim">(standard)</span>'}</td><td class="sr-num">${mrH(x.alloc)}</td><td class="sr-num"><b>${mrH(x.worked)}</b></td><td class="sr-num">${mrH(x.short)}</td><td class="sr-num">${mrH(x.over)}</td><td class="sr-num">${diffCell(x.worked - x.alloc)}</td></tr>`).join('')}
-    <tr class="sr-tot"><td colspan="2">ALL HOUSES</td><td class="sr-num">${mrH(sum('alloc'))}</td><td class="sr-num">${mrH(sum('worked'))}</td><td class="sr-num">${mrH(sum('short'))}</td><td class="sr-num">${mrH(sum('over'))}</td><td class="sr-num">${diff(sum('worked') - sum('alloc'))}</td></tr>
-    </tbody></table>
-    ${perCols ? `<div class="sr-h" style="margin-top:12px">By pay period — hours worked against allocated</div>
-    <table class="sr-table"><thead><tr><th>House</th>${rep.periods.map(p => `<th class="sr-num">${esc(p.label)}</th>`).join('')}</tr></thead><tbody>
-    ${SF.map(x => `<tr><td class="sr-nw"><b>${esc(x.house)}</b></td>${x.per.map(c => `<td class="sr-num"><b>${mrH(c.worked)}</b> of ${mrH(c.alloc)}<div>${diffCell(c.worked - c.alloc)}</div></td>`).join('')}</tr>`).join('')}
-    <tr class="sr-tot"><td>ALL HOUSES</td>${rep.periods.map((p, i) => { const w = SF.reduce((a, x) => a + x.per[i].worked, 0), al = SF.reduce((a, x) => a + x.per[i].alloc, 0); return `<td class="sr-num">${mrH(w)} of ${mrH(al)}<div>${diff(w - al)}</div></td>`; }).join('')}</tr>
-    </tbody></table>` : ''}
-    <div class="sr-key">Hours are staff-hours from the time log sheets, counted from 6 AM on the first day to 6 AM after the last, and include anyone recorded at the house (Office staff covering too). A minus difference means fewer hours were worked than allocated; a plus means more. The shift-by-shift detail is in the CSV.</div>
-    ${mrFoot(meta, 'staffing')}</section>`;
-  }
 
   // Page 3 — the overtime rule check
   const gapList = rep.persons.filter(a => a.gap > 0.005).sort((a, b) => b.gap - a.gap);

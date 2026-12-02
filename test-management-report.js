@@ -364,6 +364,8 @@ check('a value saved on the Locations page wins over the standard', locShiftStaf
   check('Usene row: 560.00 allocated, 554.00 worked, difference −6.00', /Usene House<\/b><\/td><td class="sr-num">2 \/ 2 \/ 1[^]*?560\.00[^]*?554\.00[^]*?−6\.00/.test(out));
   check('the total row shows the difference for all houses (−30.00)', /ALL HOUSES<\/td><td class="sr-num">896\.00<\/td><td class="sr-num">866\.00<\/td>[^]*?−30\.00/.test(out));
   check('a House hours finding is in the summary', R.findings.some(f => f.title === 'House hours' && f.text.includes('896.00') && f.text.includes('866.00') && f.text.includes('−30.00')));
+  { const t = [...out.matchAll(/<section class="sr-sheet mr-sheet">[^]*?Management Report[^]*? · ([^<]+)</g)].map(m => m[1].trim());
+    check('the house hours page comes second, right after the Summary', t[0] === 'Summary' && t[1] === 'House hours against allocation'); }
   check('no house hours page when its box is off', !mrReportHtml(R, { showPay: false, appendix: false, staffing: false }, { generatedAt: '', generatedBy: '', rangeText: '' }).includes('House hours against allocation</div>'));
   check('the Office report has no staffing page', mrBuildManagementReport('office', per1, computeShiftsWithOT(), STAFF, LOCATIONS.map(l => l.name)).staffing.length === 0);
   global.STAFF = keepS; global.SHIFTS = keepSh; global.LOCATIONS = keepL;
