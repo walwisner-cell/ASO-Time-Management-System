@@ -205,7 +205,7 @@ global.PAY_CONFIG = { ...PAY_CONFIG, otByLocation: true };
 
 console.log('\nOn paper:\n');
 const htmlOut = mrReportHtml(D, { showPay: true, appendix: true }, { generatedAt: '12/02/2026, 11:45 AM', generatedBy: 'Admin', rangeText: '09/27/2026 – 10/24/2026' });
-check('eight pages: summary, charts, hours, rule check, locations and fatigue, lateness, issues, each person', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 8);
+check('seven pages: summary, charts, hours, rule check, locations and fatigue, lateness, each person (no issues and actions page)', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 7 && !htmlOut.includes('Recommended actions') && !htmlOut.includes('Data and system issues'));
 check('no "undefined" or "NaN" anywhere in the report', !/undefined|NaN/.test(htmlOut));
 check('the group, the dates and the rule are printed', htmlOut.includes('DSP staff — houses') && htmlOut.includes('09/27/2026 – 10/24/2026') && htmlOut.includes(otRuleText()));
 check('overtime pay is shown when asked', htmlOut.includes('Overtime pay'));
@@ -217,9 +217,9 @@ check('a chart bar is as long as its number (largest = full width, half = half)'
 check('a chart with only zeros draws no bars and no NaN', (() => { const c = mrChartH('t', [{ label: 'a', value: 0, text: '0' }]); return !/NaN/.test(c) && /width="0\.0"/.test(c); })());
 check('the blue bar is the one the chart is about (overtime paid)', /Paid \(current rule\)[\s\S]*?fill="#0b5fa8"/.test(htmlOut));
 const noPay = mrReportHtml(D, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
-check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 7);
+check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
 const noLate = mrReportHtml(D, { showPay: false, appendix: false, late: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
-check('no lateness page when that box is off', !noLate.includes('Lateness by house') && (noLate.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
+check('no lateness page when that box is off', !noLate.includes('Lateness by house') && (noLate.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 5);
 {
   const evil = S('S10', '<b>x', 'y', 'DSP', 'Office');
   global.SHIFTS = SHIFTS.concat([sh('S10', '2026-10-13', 'Office', '09:00', '13:00')]);

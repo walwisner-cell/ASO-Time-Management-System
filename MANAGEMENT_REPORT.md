@@ -26,7 +26,7 @@ Since v127, a person's group is decided by the home location they had on the rep
 
 ## What is in it
 
-The report has eight pages. They print on letter paper in landscape.
+The report has seven pages. They print on letter paper in landscape.
 
 1. **Summary.** Who is included, the totals (staff, shifts, hours, overtime), "What management needs to know" in plain sentences, and one line per pay period, with the payroll status of each period.
 2. **Charts at a glance.** Overtime hours and hours worked per pay period, overtime by location, overtime by person (top 10), and late starts by house and by person. The overtime rule check and the locations and fatigue pages have their own charts too. You can turn the charts off with the "Charts" box.
@@ -34,8 +34,7 @@ The report has eight pages. They print on letter paper in landscape.
 4. **Overtime rule check.** The rule the system uses now, and what federal and Pennsylvania law allow. It also shows how many hours were worked above 40 in a workweek but not paid as overtime, what overtime would be if every location counted, and an estimate under the "8 and 80" method.
 5. **Locations and fatigue.** Staff who worked at other locations, shifts of 16 hours or more, shifts longer than 16 hours, days with more than 24 hours on duty, 7 or more days in a row, and workweeks of 60 hours or more.
 6. **Lateness by house.** Late starts for each house and pay period, the people who were late (marked when it happened 3 times or more), and, for each house, a day-by-day list of names. Each entry shows when the shift should have started, when it did start, and how late it was. See "Lateness" below.
-7. **Issues and actions.** Problems found in the records, with what to do about each and what kind of fix it is. Then a list of recommended actions, with who decides and by when.
-8. **Each person.** Each person's totals. You can turn this page off.
+7. **Each person.** Each person's totals. You can turn this page off.
 
 ## Lateness
 
@@ -57,7 +56,7 @@ ADP is still the official payroll. The report says so on the first page.
 
 The system pays overtime the way it is set up in Pay Period Setup: right now, 80 hours per 14-day period at the home location first, then any location. The rule check shows, side by side, what that rule pays and what a 40-hour workweek would give.
 
-**This is a business and legal question, not a software setting.** If the report shows hours above 40 in a workweek that were not paid as overtime, the first recommended action is a review with employment counsel. Once management chooses a lawful method, I can change the overtime calculation in the system to match it.
+**This is a business and legal question, not a software setting.** If the report shows hours above 40 in a workweek that were not paid as overtime, the next step is a review with employment counsel. Once management chooses a lawful method, I can change the overtime calculation in the system to match it.
 
 The rule check leaves out anyone the Staff Register marks as paid a salary or through external payroll, and names them.
 
@@ -78,6 +77,10 @@ When the report covers more than six pay periods, the tables show totals only, s
 - Runs of days in a row are counted within each pay period, so a run that crosses from one period into the next is counted as two shorter runs.
 - The 8 and 80 figure is an estimate. It counts each shift on the day it started.
 - The OLTL Community Program and the Day Program appear only if their time is entered in the Time System.
+
+## Removed in v130
+
+At my request, the "Issues and actions" page (data issues found in the records and recommended actions) is no longer printed, and its sections are no longer in the CSV. The summary's "What management needs to know" still states the main findings.
 
 ## How I checked the figures are right
 

@@ -12049,18 +12049,8 @@ function mrReportHtml(rep, opts, meta) {
     ${mrFoot(meta, 'lateness')}</section>`;
   }
 
-  // Page 5 — data issues and recommended actions
-  h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Issues and actions')}
-    <div class="sr-h" style="margin-top:12px">Data and system issues found in these records</div>
-    ${rep.issues.length ? `<table class="sr-table"><thead><tr><th>Issue</th><th>Where</th><th>What to do</th><th>Type of fix</th></tr></thead><tbody>
-    ${rep.issues.map(i => `<tr><td><b>${esc(i.what)}</b></td><td>${esc(i.where)}</td><td>${esc(i.todo)}</td><td class="sr-nw">${esc(i.fix)}</td></tr>`).join('')}
-    </tbody></table>` : '<div class="mr-note">No data issues found.</div>'}
-    <div class="sr-h" style="margin-top:14px">Recommended actions</div>
-    ${rep.actions.length ? `<table class="sr-table"><thead><tr><th class="sr-num">#</th><th>Action</th><th>Who decides</th><th>Type</th><th>When</th></tr></thead><tbody>
-    ${rep.actions.map((a, i) => `<tr><td class="sr-num">${i + 1}</td><td>${esc(a.action)}</td><td>${esc(a.who)}</td><td class="sr-nw">${esc(a.type)}</td><td class="sr-nw">${esc(a.when)}</td></tr>`).join('')}
-    </tbody></table>` : '<div class="mr-note">Nothing in these records calls for action.</div>'}
-    <div class="sr-key">Actions are suggested from what the records show. "Legal" and "Business" items are decisions for management; only "Code" items are changes to the Time System.</div>
-    ${mrFoot(meta, 'issues and actions')}</section>`;
+  // v130 — the 'Issues and actions' page was removed at the owner's request.
+  // rep.issues and rep.actions are still worked out (and tested) but not printed.
 
   // Page 6 — each person
   if (opts.appendix) h += `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'Each person')}
@@ -12116,10 +12106,6 @@ function mrExportCSV() {
   if (!rep.late.items.length) csv += line(['No late starts']);
   csv += line(['']) + line(['Staff', 'Home location', 'Late starts', 'Minutes late in all', 'Latest start (minutes)']);
   rep.late.byPerson.forEach(x => { csv += line([x.name, x.home, x.count, Math.round(x.minutes), Math.round(x.worst)]); });
-  csv += '\n' + line(['DATA ISSUES']) + line(['Issue', 'Where', 'What to do', 'Type of fix']);
-  rep.issues.forEach(i => { csv += line([i.what, i.where, i.todo, i.fix]); });
-  csv += '\n' + line(['RECOMMENDED ACTIONS']) + line(['#', 'Action', 'Who decides', 'Type', 'When']);
-  rep.actions.forEach((a, i) => { csv += line([i + 1, a.action, a.who, a.type, a.when]); });
 
   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
