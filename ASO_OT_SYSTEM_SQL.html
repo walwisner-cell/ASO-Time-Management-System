@@ -1560,6 +1560,18 @@
   .sr-sheet .mr-ok { color:#14704a; font-weight:700; }
   .sr-sheet .mr-bad { color:#aa2d28; font-weight:700; }
   #mr-output { overflow-x:auto; padding-bottom:8px; }
+  /* v138 — SWOT analysis */
+  .mr-swot { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:8px; }
+  .mr-swot-box { border:1px solid #cdd5e0; border-top-width:4px; border-radius:4px; padding:7px 10px; font-size:10px; line-height:1.35; color:#16283c; }
+  .mr-swot-box ol { margin:4px 0 0 16px; padding:0; }
+  .mr-swot-box li { margin:0 0 4px; }
+  .mr-swot-t { font-size:12px; font-weight:800; letter-spacing:.02em; text-transform:uppercase; }
+  .mr-swot-t span { font-weight:500; text-transform:none; color:#647182; letter-spacing:0; font-size:10px; margin-left:6px; }
+  .mr-swot-s { border-top-color:#2e7d4f; } .mr-swot-s .mr-swot-t { color:#2e7d4f; }
+  .mr-swot-w { border-top-color:#b3261e; } .mr-swot-w .mr-swot-t { color:#b3261e; }
+  .mr-swot-o { border-top-color:#0b5fa8; } .mr-swot-o .mr-swot-t { color:#0b5fa8; }
+  .mr-swot-th { border-top-color:#9a6700; } .mr-swot-th .mr-swot-t { color:#9a6700; }
+  .mr-swot-none { color:#647182; font-style:italic; margin-top:4px; }
   .mr-charts { display:grid; grid-template-columns:1fr 1fr; gap:22px; margin-top:12px; break-inside:avoid; page-break-inside:avoid; }
   .mr-chart { margin:0; break-inside:avoid; page-break-inside:avoid; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   .mr-chart svg { display:block; }
@@ -2436,6 +2448,7 @@
             <label id="mr-opt-pay-wrap"><input type="checkbox" id="mr-opt-pay" onchange="mrGenerate()"> Include overtime pay amounts</label>
             <label><input type="checkbox" id="mr-opt-charts" checked onchange="mrGenerate()"> Charts</label>
             <label><input type="checkbox" id="mr-opt-staffing" checked onchange="mrGenerate()"> House hours against allocation</label>
+            <label><input type="checkbox" id="mr-opt-swot" checked onchange="mrGenerate()"> SWOT analysis</label>
             <label><input type="checkbox" id="mr-opt-late" checked onchange="mrGenerate()"> Lateness by house (15+ minutes after 6 AM, 2 PM or 10 PM)</label>
             <label><input type="checkbox" id="mr-opt-appendix" checked onchange="mrGenerate()"> Add each person's totals (last page)</label>
           </div>
@@ -11613,6 +11626,152 @@ function mrStaffing(periods, allComputed, locations) {
   });
 }
 
+// ── v138: SWOT analysis ──
+// Strengths, weaknesses, opportunities and threats worked out from the same
+// figures as the rest of the report, by fixed rules (listed on the page), so
+// the same timesheets always give the same SWOT. Every item states its figures;
+// nothing is a guess. Strengths and weaknesses are inside ASO (how the work was
+// done); opportunities and threats are what those figures make possible or put
+// at risk.
+const MR_SWOT_RULES = {
+  houseNear: 3,        // a house within ±3% of its allocated hours is on plan
+  shiftShort: 3,       // staff-hours short during shifts of 3%+ of a house's allocation = ran short
+  houseOver: 5,        // a house more than 5% over its allocation needs a decision
+  otShare: 10,         // overtime at or under 10% of hours is moderate
+  otTop: 4,            // the top 4 overtime earners …
+  otTopShare: 50,      // … with 50% or more of all overtime = concentrated
+  otRise: 10,          // overtime up more than 10% from first to last period
+  covered: 80,         // someone recorded for 80%+ of the time shifts waited for late staff
+  repeatLate: 3,       // late 3 times or more = repeat-late group
+  dependHours: 15,     // the top 4 earners working 15%+ of all hours = dependence
+  doublesRise: 20      // double shifts up 20%+ from first to last period
+};
+function mrSwot(rep) {
+  const R = MR_SWOT_RULES, T = rep.totals, P = rep.periods, G = rep.groupInfo;
+  const s = [], w = [], o = [], t = [];
+  const pct = (a, b) => b > 0 ? a / b * 100 : 0;
+  const p1 = v => `${v.toFixed(1)}%`;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+  const nm = a => mrName(a.staff);
+  const and = list => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+  const first = P[0], last = P[P.length - 1];
+  const people = rep.persons.length;
+
+  // Houses against their allocation.
+  const SF = rep.staffing || [];
+  if (SF.length) {
+    const share = x => pct(x.worked, x.alloc);
+    const near = SF.filter(x => x.alloc > 0 && Math.abs(share(x) - 100) <= R.houseNear);
+    if (near.length) s.push({ key: 'houses-on-plan', title: 'Houses staffed to plan',
+      text: `${near.length} of ${SF.length} houses received within ${R.houseNear}% of their allocated hours (${near.map(x => `${x.house} ${p1(share(x))}`).join(', ')}).` });
+    const short = SF.filter(x => x.alloc > 0 && pct(x.short, x.alloc) >= R.shiftShort).sort((a, b) => pct(b.short, b.alloc) - pct(a.short, a.alloc));
+    if (short.length) w.push({ key: 'houses-short', title: 'Shifts below the staffing plan',
+      text: `${and(short.map(x => `${x.house} was ${mrH(x.short)} staff-hours short during its shifts (${p1(pct(x.short, x.alloc))} of its allocation)`))}. Shifts ran with fewer staff than planned for that time, even if other shifts had extra.` });
+    const over = SF.filter(x => x.alloc > 0 && share(x) > 100 + R.houseOver);
+    if (over.length) o.push({ key: 'houses-over', title: 'Approve or stop extra staff',
+      text: `${over.map(x => `${x.house} worked ${mrH(x.worked - x.alloc)} hours over its allocation (${p1(share(x))}), at ${x.need.join(' / ')} staff per shift`).join('; ')}. Either set the new staff per shift on the Locations page or stop the extra shifts.` });
+    const empty = SF.reduce((a, x) => a + x.shortSlots.filter(sl => sl.low === 0 && sl.shortMin >= sl.need * 480).length, 0);
+    if (empty) w.push({ key: 'empty-shifts', title: 'Shifts with no one recorded',
+      text: `${plural(empty, 'whole shift')} at the houses ${empty === 1 ? 'has' : 'have'} no one recorded on the time log sheets. Most likely time sheets were not entered; each needs checking against the house log.` });
+  }
+
+  // Overtime.
+  const otShare = pct(T.ot, T.hours);
+  const earners = rep.persons.filter(a => a.ot > 0.005).sort((a, b) => b.ot - a.ot);
+  if (T.hours > 0 && otShare <= R.otShare) s.push({ key: 'ot-moderate', title: 'Overtime is moderate',
+    text: `Overtime was ${p1(otShare)} of hours worked (${mrH(T.ot)} of ${mrH(T.hours)}), and ${people - earners.length} of ${people} ${G.people || 'staff'} worked none.` });
+  if (T.hours > 0 && otShare > R.otShare) w.push({ key: 'ot-high', title: 'Overtime is high',
+    text: `Overtime was ${p1(otShare)} of hours worked (${mrH(T.ot)} of ${mrH(T.hours)}).` });
+  const topN = earners.slice(0, R.otTop), topOt = topN.reduce((a, x) => a + x.ot, 0);
+  if (earners.length > R.otTop && pct(topOt, T.ot) >= R.otTopShare) w.push({ key: 'ot-concentrated', title: 'Overtime rests on a few people',
+    text: `${and(topN.map(a => `${nm(a)} (${mrH(a.ot)} h)`))} worked ${mrH(topOt)} of the ${mrH(T.ot)} overtime hours (${p1(pct(topOt, T.ot))}). Only ${earners.length} of ${people} worked any overtime.` });
+  if (P.length >= 2 && first.ot > 0 && last.ot > first.ot * (1 + R.otRise / 100)) w.push({ key: 'ot-rising', title: 'Overtime is rising',
+    text: `Overtime rose ${p1(pct(last.ot - first.ot, first.ot))} from ${first.label} (${mrH(first.ot)}) to ${last.label} (${mrH(last.ot)}), while hours rose ${p1(pct(last.hours - first.hours, first.hours))}.` });
+  if (T.ot > 0.005) {
+    const thr = rep.threshold || 80;
+    const spare = rep.persons.filter(a => a.payType !== 'salary' && a.per.every(x => x && x.total > 0) && a.total / P.length < thr);
+    const room = spare.reduce((a, x) => a + (thr - x.total / P.length), 0);
+    if (spare.length) o.push({ key: 'spare-hours', title: 'Spread the extra hours',
+      text: `${plural(spare.length, 'hourly staff member', 'hourly staff')} who worked in every pay period averaged under ${thr} hours a period, together ${mrH(room)} hours a period below ${thr}. Overtime averaged ${mrH(T.ot / P.length)} hours a period. Offering extra shifts to them first would cut overtime and long shifts, as far as their locations and availability allow.` });
+    const topHours = topN.reduce((a, x) => a + x.total, 0);
+    if (earners.length > R.otTop && pct(topHours, T.hours) >= R.dependHours) t.push({ key: 'dependence', title: 'Dependence on a few people',
+      text: `The top ${topN.length} overtime earners worked ${mrH(topHours)} hours, ${p1(pct(topHours, T.hours))} of all hours. If one is off or leaves, the shifts they cover are left open at once.` });
+  }
+  if (T.gap > 0.005) {
+    const lastGap = last.gap || 0;
+    t.push({ key: 'ot-rule', title: 'Overtime rule: legal risk',
+      text: `${mrH(T.over40)} hours were worked above 40 in a workweek; ${mrH(T.gap)} of them were not paid as overtime under the current rule (${mrH(lastGap)} in ${last.label}). Federal law requires overtime after 40 hours in a workweek, or the 8 and 80 method by agreement. This is a question for employment counsel.` });
+  }
+
+  // Lateness (DSP report).
+  const L = rep.late;
+  if (L && L.total) {
+    const byH = L.byHouse.slice().sort((a, b) => b.count - a.count), worst = byH[0];
+    w.push({ key: 'lateness', title: 'Late starts',
+      text: `${plural(L.total, 'late start')} (${mrDur(L.minutes)} in all) by ${plural(L.byPerson.length, 'person', 'people')}. Most at ${worst.house}: ${worst.count} (${p1(pct(worst.count, L.total))}).` });
+    if (L.gapMin > 0) {
+      const withSomeone = pct(L.gapMin - L.emptyMin, L.gapMin);
+      if (withSomeone >= R.covered) s.push({ key: 'late-covered', title: 'Late starts are covered',
+        text: `Shifts waited ${mrDur(L.gapMin)} in all for late staff; someone was recorded at the house for ${p1(withSomeone)} of that time, and staff from the shift before stayed on for ${mrDur(L.coveredMin)}.` });
+      else w.push({ key: 'late-uncovered', title: 'Late starts often uncovered',
+        text: `Shifts waited ${mrDur(L.gapMin)} in all for late staff; no one was recorded at the house for ${mrDur(L.emptyMin)} (${p1(100 - withSomeone)}).` });
+    }
+    const onTime = people - L.byPerson.length;
+    if (onTime > 0 && onTime >= people / 3) s.push({ key: 'on-time', title: 'Most staff start on time',
+      text: `${onTime} of ${people} ${G.people || 'staff'} had no late start.` });
+    const rep3 = L.byPerson.filter(x => x.count >= R.repeatLate), rep3n = rep3.reduce((a, x) => a + x.count, 0);
+    if (rep3.length) o.push({ key: 'repeat-late', title: 'Target the repeat-late group',
+      text: `${plural(rep3.length, 'person', 'people')} late ${R.repeatLate} times or more account for ${rep3n} of the ${L.total} late starts (${p1(pct(rep3n, L.total))}): ${rep3.map(x => `${x.name} (${x.count})`).join(', ')}. Follow-up with them reaches most of the problem.` });
+    if (L.gaps && L.gaps.length) t.push({ key: 'no-one-recorded', title: 'Licensing: no one recorded',
+      text: `The time log sheets show ${plural(L.gaps.length, 'time')} (${mrDur(L.emptyMin)} in all) with no one at a house while a shift waited for a late start. 55 Pa. Code § 6400.45 requires staff present when individuals are awake. Check each against the ADP punches and the house log.` });
+  }
+
+  // Long shifts and fatigue.
+  const F = rep.fatigue || {}, streaks = F.streaks || [];
+  if (T.long16) {
+    const ppl = rep.persons.filter(a => a.long16 > 0).length;
+    w.push({ key: 'long-shifts', title: 'Long shifts are routine',
+      text: `${plural(T.long16, 'shift')} of 16 hours or more, by ${plural(ppl, 'person', 'people')}` + (streaks.length ? `; ${plural(streaks.length, 'run')} of 7 or more days in a row (longest ${streaks[0].len})` : '') +
+        ((F.highWeeks || []).length ? `; ${plural(F.highWeeks.length, 'workweek')} of 60 hours or more` : '') + '.' });
+  }
+  if (P.length >= 2 && first.doubles > 0 && last.doubles >= first.doubles * (1 + R.doublesRise / 100)) t.push({ key: 'fatigue', title: 'Fatigue and turnover',
+    text: `Double shifts rose from ${first.doubles} in ${first.label} to ${last.doubles} in ${last.label} (${p1(pct(last.doubles - first.doubles, first.doubles))}). Long hours raise the risk of mistakes in care and of staff leaving.` });
+
+  // Records.
+  const allFinal = P.length && P.every(p => p.status && p.status.final);
+  if (allFinal) s.push({ key: 'records', title: 'Confirmed records',
+    text: `Payroll is confirmed for all ${plural(P.length, 'pay period')} in this report.` });
+  else { const open = P.filter(p => !(p.status && p.status.final)).length;
+    if (open) w.push({ key: 'records-open', title: 'Pay periods not confirmed', text: `${plural(open, 'pay period')} of ${P.length} ${open === 1 ? 'is' : 'are'} not yet confirmed for payroll; these figures can still change.` }); }
+  if (rep.homeless && rep.homeless.length) {
+    const names = and(rep.homeless.map(a => mrName(a.staff || a)));
+    w.push({ key: 'home-setup', title: 'Home locations set up wrong', text: `${names} ${rep.homeless.length === 1 ? 'has' : 'have'} a home location where no shifts are worked.` });
+    o.push({ key: 'record-fixes', title: 'Quick record fixes', text: `Give ${names} their real home location in Edit Staff (with a "takes effect from" date). This costs nothing and makes their overtime count correctly.` });
+  }
+  return { strengths: s, weaknesses: w, opportunities: o, threats: t };
+}
+function mrSwotHtml(rep, meta, opts) {
+  const S = mrSwot(rep), L = rep.late, T = rep.totals, R = MR_SWOT_RULES;
+  const box = (cls, title, sub, items) => `<div class="mr-swot-box ${cls}"><div class="mr-swot-t">${esc(title)} <span>${esc(sub)}</span></div>${items.length
+    ? `<ol>${items.map(x => `<li><b>${esc(x.title)}.</b> ${esc(x.text)}</li>`).join('')}</ol>` : '<div class="mr-swot-none">None found by the rules below for these pay periods.</div>'}</div>`;
+  const charts = opts && opts.charts === false ? '' : mrCharts(
+    rep.periods.length >= 2 ? mrChartV('Overtime hours by pay period', rep.periods.map(p => ({ label: mrShortPeriod(p), value: p.ot, text: mrH(p.ot) }))) : '',
+    T.gap > 0.005 && rep.periods.length >= 2 ? mrChartV('Hours over 40 a week not paid as overtime', rep.periods.map(p => ({ label: mrShortPeriod(p), value: p.gap || 0, text: mrH(p.gap || 0) }))) : '',
+    rep.staffing && rep.staffing.length ? mrChartH('House hours worked, % of allocation', rep.staffing.map(x => ({ label: x.house, value: x.alloc ? x.worked / x.alloc * 100 : 0, text: mrPct(x.worked, x.alloc), accent: Math.abs(x.worked / x.alloc * 100 - 100) > R.houseNear })), `Blue = more than ${R.houseNear}% from its allocation.`) : '',
+    L && L.total ? mrChartH('Late starts by house', L.byHouse.slice().sort((a, b) => b.count - a.count).map(b => ({ label: b.house, value: b.count, text: String(b.count) })), 'The Lateness page lists who was late and when.') : '',
+    rep.persons.some(a => a.ot > 0.005) ? mrChartH(`Overtime by person (top ${Math.min(8, rep.persons.filter(a => a.ot > 0.005).length)})`, rep.persons.filter(a => a.ot > 0.005).sort((a, b) => b.ot - a.ot).slice(0, 8).map((a, i) => ({ label: mrName(a.staff), value: a.ot, text: `${mrH(a.ot)} · ${mrPct(a.ot, T.ot)}`, accent: i < R.otTop })), `Blue = the top ${R.otTop}.`) : ''
+  );
+  return `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, 'SWOT analysis')}
+    <div class="sr-h" style="margin-top:12px">SWOT analysis</div>
+    <p class="mr-p">Worked out from this report's own figures by fixed rules (below), so the same timesheets always give the same result. <b>Strengths</b> and <b>weaknesses</b> are how the work was done; <b>opportunities</b> and <b>threats</b> are what those figures make possible or put at risk.</p>
+    <div class="mr-swot">${box('mr-swot-s', 'Strengths', 'helps · inside', S.strengths)}${box('mr-swot-w', 'Weaknesses', 'hurts · inside', S.weaknesses)}</div>
+    <div class="mr-swot">${box('mr-swot-o', 'Opportunities', 'helps · ahead', S.opportunities)}${box('mr-swot-th', 'Threats', 'hurts · ahead', S.threats)}</div>
+    ${charts ? `<div class="sr-h" style="margin-top:12px">SWOT figures</div>
+    ${charts}` : ''}
+    <div class="sr-key">How the SWOT is worked out: a house within ${R.houseNear}% of its allocated hours is on plan; staff-hours short during its shifts of ${R.shiftShort}% or more of its allocation is a weakness; more than ${R.houseOver}% over needs a decision. Overtime at or under ${R.otShare}% of hours is moderate; the top ${R.otTop} earners with ${R.otTopShare}% or more of it is concentrated; a rise of more than ${R.otRise}% from the first to the last pay period is rising. Late starts are covered when someone is recorded at the house for ${R.covered}% or more of the waiting time. Repeat-late = late ${R.repeatLate} times or more. Dependence = the top ${R.otTop} earners working ${R.dependHours}% or more of all hours. Fatigue = double shifts up ${R.doublesRise}% or more. The legal points are for employment counsel; this report is not legal advice.</div>
+    ${mrFoot(meta, 'swot')}</section>`;
+}
+
 // ── Charts (v129) ──
 // Plain SVG drawn from the same numbers as the tables, so they print and save
 // to PDF with the page. Grey bars, with the bar the chart is about in blue.
@@ -12087,7 +12246,8 @@ function mrGenerate() {
     appendix: document.getElementById('mr-opt-appendix').checked,
     late: document.getElementById('mr-opt-late').checked,
     charts: document.getElementById('mr-opt-charts').checked,
-    staffing: document.getElementById('mr-opt-staffing').checked
+    staffing: document.getElementById('mr-opt-staffing').checked,
+    swot: !document.getElementById('mr-opt-swot') || document.getElementById('mr-opt-swot').checked
   };
   const meta = {
     generatedBy: _currentUser ? (_currentUser.name || _currentUser.username || '') : '',
@@ -12309,6 +12469,9 @@ function mrReportHtml(rep, opts, meta) {
     <div class="sr-key">Hours are staff-hours from the time log sheets, counted from 6 AM on the first day to 6 AM after the last, and include anyone recorded at the house (Office staff covering too). A minus difference means fewer hours were worked than allocated; a plus means more. The shift-by-shift detail is in the CSV.</div>
     ${mrFoot(meta, 'staffing')}</section>`;
   }
+
+  // SWOT analysis (v138), right after House hours.
+  if (opts.swot !== false) h += mrSwotHtml(rep, meta, opts);
 
   // Charts at a glance (v129) — one page, so the other pages keep their length.
   if (opts.charts !== false) {

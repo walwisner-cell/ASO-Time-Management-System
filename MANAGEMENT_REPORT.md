@@ -30,12 +30,13 @@ The report has eight pages. They print on letter paper in landscape.
 
 1. **Summary.** Who is included, the totals (staff, shifts, hours, overtime), "What management needs to know" in plain sentences, and one line per pay period, with the payroll status of each period.
 2. **House hours against allocation** (DSP report). Each house's allocated hours against the hours worked: Allocated, Worked, Short, Over and Difference, in total and for each pay period. See "House hours against allocation" below.
-3. **Charts at a glance.** Overtime hours and hours worked per pay period, overtime by location, overtime by person (top 10), and late starts by house and by person. The overtime rule check and the locations and fatigue pages have their own charts too. You can turn the charts off with the "Charts" box.
-4. **Hours and overtime.** Hours and overtime at each location, period by period, and who was paid overtime.
-5. **Overtime rule check.** The rule the system uses now, and what federal and Pennsylvania law allow. It also shows how many hours were worked above 40 in a workweek but not paid as overtime, what overtime would be if every location counted, and an estimate under the "8 and 80" method.
-6. **Locations and fatigue.** Staff who worked at other locations, shifts of 16 hours or more, shifts longer than 16 hours, days with more than 24 hours on duty, 7 or more days in a row, and workweeks of 60 hours or more.
-7. **Lateness by house.** Late starts for each house and pay period, the people who were late (marked when it happened 3 times or more), and, for each house, a day-by-day list of names. Each entry shows when the shift should have started, when it did start, and how late it was. See "Lateness" below.
-8. **Each person.** Each person's totals. You can turn this page off.
+3. **SWOT analysis** (since v138). Strengths, weaknesses, opportunities and threats worked out from the report's own figures by fixed rules, with charts. See "SWOT analysis" below.
+4. **Charts at a glance.** Overtime hours and hours worked per pay period, overtime by location, overtime by person (top 10), and late starts by house and by person. The overtime rule check and the locations and fatigue pages have their own charts too. You can turn the charts off with the "Charts" box.
+5. **Hours and overtime.** Hours and overtime at each location, period by period, and who was paid overtime.
+6. **Overtime rule check.** The rule the system uses now, and what federal and Pennsylvania law allow. It also shows how many hours were worked above 40 in a workweek but not paid as overtime, what overtime would be if every location counted, and an estimate under the "8 and 80" method.
+7. **Locations and fatigue.** Staff who worked at other locations, shifts of 16 hours or more, shifts longer than 16 hours, days with more than 24 hours on duty, 7 or more days in a row, and workweeks of 60 hours or more.
+8. **Lateness by house.** Late starts for each house and pay period, the people who were late (marked when it happened 3 times or more), and, for each house, a day-by-day list of names. Each entry shows when the shift should have started, when it did start, and how late it was. See "Lateness" below.
+9. **Each person.** Each person's totals. You can turn this page off.
 
 ## House hours against allocation
 
@@ -57,6 +58,20 @@ I set the second group from the timesheets for 09/27 – 11/21/2026: Benjamin, G
 - Since v134 the page shows only the house hours. The shift-by-shift detail (each short shift, who was on duty, and whole shifts with no one recorded) is still in the CSV. With the 09/27 – 11/21 timesheets the CSV lists 11 whole shifts with no one recorded, including all three shifts at Benjamin House on 10/24.
 - A change to the staff per shift applies to every date in the report, past ones included. There is no history for it yet.
 - The page is in the DSP report only. You can turn it off with the "House hours against allocation" box.
+
+## SWOT analysis
+
+The SWOT page comes right after House hours against allocation. It is worked out from the same figures as the rest of the report, by fixed rules, so the same timesheets always give the same SWOT. Every item states its numbers. Nothing on it is a guess or an opinion.
+
+- **Strengths** and **weaknesses** are how the work was done: staffing against allocation, overtime, lateness, long shifts and records.
+- **Opportunities** and **threats** are what those figures make possible or put at risk: spare hours that could take overtime shifts, the repeat-late group, extra staff to approve, the overtime rule, licensing, dependence on a few people, and fatigue.
+- An item only appears when its rule is met. For example, "Overtime is rising" only appears when overtime in the last pay period is more than 10% above the first.
+- The rules are printed at the bottom of the page. They are: a house within 3% of its allocated hours is on plan; staff-hours short during shifts of 3% or more of a house's allocation is a weakness; a house more than 5% over its allocation needs a decision; overtime at or under 10% of hours is moderate; the top 4 earners with 50% or more of overtime is concentrated; a rise of more than 10% is rising; late starts are covered when someone is recorded at the house for 80% or more of the waiting time; repeat-late = late 3 times or more; dependence = the top 4 earners working 15% or more of all hours; fatigue = double shifts up 20% or more.
+- "SWOT figures" has five charts: overtime by pay period, hours over 40 a week not paid as overtime, house hours as a % of allocation, late starts by house, and overtime by person.
+- Untick "SWOT analysis" above the report to leave the page out. With "Charts" unticked, the page has no charts.
+- The legal points (the overtime rule and Chapter 6400) are for employment counsel and management. The page is not legal advice.
+
+With the 09/27 – 11/21/2026 timesheets the SWOT gives 4 strengths, 8 weaknesses, 4 opportunities and 4 threats. (One of the weaknesses, "pay periods not confirmed", only appears when payroll has not been confirmed.)
 
 ## Lateness
 
@@ -127,4 +142,4 @@ That check used ASO's real staff data, so it is not part of the files in this up
 
 ## Tests
 
-`node test-management-report.js` runs 133 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.
+`node test-management-report.js` runs 155 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.

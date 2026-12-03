@@ -39,6 +39,10 @@ eval(extractConst('const MR_GROUPS = {', '\n};').replace('const MR_GROUPS', 'glo
   eval(html.slice(a, b).replace('const MR_SLOTS', 'global.MR_SLOTS'));
 }
 {
+  const a = html.indexOf('const MR_SWOT_RULES'), b = html.indexOf('};', a) + 2;
+  eval(html.slice(a, b).replace('const MR_SWOT_RULES', 'global.MR_SWOT_RULES'));
+}
+{
   const a = html.indexOf('const MR_BLUE'), b = html.indexOf('\n', a);
   eval(html.slice(a, b).replace('const MR_BLUE', 'global.MR_BLUE').replace(', MR_GREY', '; global.MR_GREY').replace(', MR_INK', '; global.MR_INK').replace(', MR_DIM', '; global.MR_DIM'));
 }
@@ -50,7 +54,7 @@ eval(extractFunctions([
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice',
   'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', '$fmt', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport',
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport', 'mrSwot', 'mrSwotHtml', 'mrHead', 'mrFoot', 'mrBar',
   'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
 ]));
 global.ASO_LOGO = 'data:image/png;base64,';
@@ -209,7 +213,7 @@ global.PAY_CONFIG = { ...PAY_CONFIG, otByLocation: true };
 
 console.log('\nOn paper:\n');
 const htmlOut = mrReportHtml(D, { showPay: true, appendix: true }, { generatedAt: '12/02/2026, 11:45 AM', generatedBy: 'Admin', rangeText: '09/27/2026 – 10/24/2026' });
-check('eight pages: summary, charts, hours, staffing, rule check, locations and fatigue, lateness, each person (no issues and actions page)', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 8 && !htmlOut.includes('Recommended actions') && !htmlOut.includes('Data and system issues'));
+check('nine pages: summary, house hours, SWOT, charts, hours, rule check, locations and fatigue, lateness, each person (no issues and actions page)', (htmlOut.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 9 && !htmlOut.includes('Recommended actions') && !htmlOut.includes('Data and system issues'));
 check('no "undefined" or "NaN" anywhere in the report', !/undefined|NaN/.test(htmlOut));
 check('the group, the dates and the rule are printed', htmlOut.includes('DSP staff — houses') && htmlOut.includes('09/27/2026 – 10/24/2026') && htmlOut.includes(otRuleText()));
 check('overtime pay is shown when asked', htmlOut.includes('Overtime pay'));
@@ -221,9 +225,9 @@ check('a chart bar is as long as its number (largest = full width, half = half)'
 check('a chart with only zeros draws no bars and no NaN', (() => { const c = mrChartH('t', [{ label: 'a', value: 0, text: '0' }]); return !/NaN/.test(c) && /width="0\.0"/.test(c); })());
 check('the blue bar is the one the chart is about (overtime paid)', /Paid \(current rule\)[\s\S]*?fill="#0b5fa8"/.test(htmlOut));
 const noPay = mrReportHtml(D, { showPay: false, appendix: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
-check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 7);
+check('no pay amounts and no last page when those boxes are off', !noPay.includes('OT pay') && (noPay.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 8);
 const noLate = mrReportHtml(D, { showPay: false, appendix: false, late: false }, { generatedAt: '', generatedBy: '', rangeText: '' });
-check('no lateness page when that box is off', !noLate.includes('Lateness by house') && (noLate.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 6);
+check('no lateness page when that box is off', !noLate.includes('Lateness by house') && (noLate.match(/<section class="sr-sheet mr-sheet">/g) || []).length === 7);
 {
   const evil = S('S10', '<b>x', 'y', 'DSP', 'Office');
   global.SHIFTS = SHIFTS.concat([sh('S10', '2026-10-13', 'Office', '09:00', '13:00')]);
@@ -389,6 +393,69 @@ check('a value saved on the Locations page wins over the standard', locShiftStaf
   check('no house hours page when its box is off', !mrReportHtml(R, { showPay: false, appendix: false, staffing: false }, { generatedAt: '', generatedBy: '', rangeText: '' }).includes('House hours against allocation</div>'));
   check('the Office report has no staffing page', mrBuildManagementReport('office', per1, computeShiftsWithOT(), STAFF, LOCATIONS.map(l => l.name)).staffing.length === 0);
   global.STAFF = keepS; global.SHIFTS = keepSh; global.LOCATIONS = keepL;
+}
+
+
+// ── v138: SWOT analysis ──
+console.log('\nSWOT analysis');
+{
+  const st = (id, first, last) => ({ id, first, last, status: 'Active' });
+  const per = (h, ot) => ({ total: h, ot });
+  const person = (id, first, last, hours, ot, long16, perList) => ({ staff: st(id, first, last), payType: 'hourly', total: hours, ot, long16, per: perList });
+  const persons = [
+    person('A', 'Amy', 'Able', 400, 100, 6, [per(200, 50), per(200, 50)]),
+    person('B', 'Ben', 'Bold', 380, 80, 4, [per(190, 40), per(190, 40)]),
+    person('C', 'Cal', 'Cole', 360, 60, 2, [per(180, 30), per(180, 30)]),
+    person('D', 'Dee', 'Dorn', 340, 50, 0, [per(170, 25), per(170, 25)]),
+    person('E', 'Eve', 'East', 170, 10, 0, [per(85, 5), per(85, 5)]),
+    person('F', 'Fay', 'Fox', 120, 0, 0, [per(60, 0), per(60, 0)]),
+    person('G', 'Gus', 'Gray', 100, 0, 0, [per(50, 0), per(50, 0)]),
+    person('H', 'Hal', 'Hart', 60, 0, 0, [null, per(60, 0)])
+  ];
+  const hours = persons.reduce((a, x) => a + x.total, 0), ot = persons.reduce((a, x) => a + x.ot, 0);
+  const rep = {
+    groupInfo: MR_GROUPS.dsp, threshold: 80, homeless: [persons[7]],
+    periods: [{ label: 'P1', hours: 935, ot: 140, doubles: 10, gap: 20, status: { final: true } }, { label: 'P2', hours: 995, ot: 160, doubles: 14, gap: 40, status: { final: true } }],
+    totals: { hours, ot, long16: 12, over40: 150, gap: 60 },
+    persons,
+    staffing: [
+      { house: 'Usene House', need: [2, 2, 1], alloc: 1120, worked: 1115, short: 10, over: 5, shortSlots: [] },
+      { house: 'Atima House', need: [2, 2, 1], alloc: 1120, worked: 1100, short: 40, over: 20, shortSlots: [{ low: 0, need: 2, shortMin: 960 }] },
+      { house: 'Gabriella House', need: [1, 1, 1], alloc: 672, worked: 760, short: 2, over: 90, shortSlots: [] }
+    ],
+    late: { total: 20, minutes: 900, gapMin: 800, emptyMin: 100, coveredMin: 500, gaps: [{}, {}],
+      byHouse: [{ house: 'Usene House', count: 4, emptyMin: 0 }, { house: 'Atima House', count: 16, emptyMin: 100 }],
+      byPerson: [{ name: 'Amy Able', count: 9 }, { name: 'Ben Bold', count: 6 }, { name: 'Cal Cole', count: 3 }, { name: 'Dee Dorn', count: 2 }] },
+    fatigue: { streaks: [{ len: 9 }], highWeeks: [{}, {}] }
+  };
+  const S = mrSwot(rep), keys = k => S[k].map(x => x.key);
+  check('four lists come back', ['strengths', 'weaknesses', 'opportunities', 'threats'].every(k => Array.isArray(S[k])));
+  check('Usene and Atima within 3% are on plan; Gabriella (113.1%) is not', S.strengths.find(x => x.key === 'houses-on-plan').text.startsWith('2 of 3 houses') && !S.strengths.find(x => x.key === 'houses-on-plan').text.includes('Gabriella'));
+  check('Atima 40 staff-hours short in shifts (3.6% of 1,120) is a weakness; Usene (0.9%) is not', /Atima House was 40\.00 staff-hours short.*3\.6%/.test(S.weaknesses.find(x => x.key === 'houses-short').text) && !S.weaknesses.find(x => x.key === 'houses-short').text.includes('Usene'));
+  check('one whole empty shift is listed', S.weaknesses.find(x => x.key === 'empty-shifts').text.startsWith('1 whole shift'));
+  check('Gabriella 88 hours over (113.1%) is an opportunity to decide', /Gabriella House worked 88\.00 hours over its allocation \(113\.1%\), at 1 \/ 1 \/ 1/.test(S.opportunities.find(x => x.key === 'houses-over').text));
+  check('overtime 300 of 1,930 hours = 15.5% is high, not moderate', keys('weaknesses').includes('ot-high') && !keys('strengths').includes('ot-moderate') && S.weaknesses.find(x => x.key === 'ot-high').text.includes('15.5%'));
+  check('top 4 earners have 290 of 300 overtime hours (96.7%): concentrated, names joined with "and"', S.weaknesses.find(x => x.key === 'ot-concentrated').text.includes('Amy Able (100.00 h), Ben Bold (80.00 h), Cal Cole (60.00 h) and Dee Dorn (50.00 h) worked 290.00 of the 300.00') && S.weaknesses.find(x => x.key === 'ot-concentrated').text.includes('96.7%'));
+  check('overtime 140 → 160 (+14.3%) is rising', S.weaknesses.find(x => x.key === 'ot-rising').text.includes('14.3%'));
+  check('spare hours: only staff in every period under 80 a period (Fay 60, Gus 50; not Hal, who missed P1)', /^2 hourly staff .* together 50\.00 hours a period below 80/.test(S.opportunities.find(x => x.key === 'spare-hours').text));
+  check('dependence: the top 4 worked 1,480 of 1,930 hours (76.7%)', S.threats.find(x => x.key === 'dependence').text.includes('76.7%'));
+  check('overtime rule threat states 60.00 not paid and 40.00 in the last period', S.threats.find(x => x.key === 'ot-rule').text.includes('60.00 of them were not paid') && S.threats.find(x => x.key === 'ot-rule').text.includes('40.00 in P2'));
+  check('late starts: someone recorded for 87.5% of the wait = a strength', S.strengths.find(x => x.key === 'late-covered').text.includes('87.5%'));
+  check('4 of 8 staff never late = a strength (at least a third)', S.strengths.find(x => x.key === 'on-time').text.startsWith('4 of 8'));
+  check('repeat-late: 3 people, 18 of 20 late starts (90.0%)', S.opportunities.find(x => x.key === 'repeat-late').text.startsWith('3 people late 3 times or more account for 18 of the 20 late starts (90.0%)'));
+  check('2 times with no one recorded = a licensing threat', S.threats.find(x => x.key === 'no-one-recorded').text.includes('2 times'));
+  check('doubles 10 → 14 (+40.0%) = fatigue threat', S.threats.find(x => x.key === 'fatigue').text.includes('40.0%'));
+  check('all periods confirmed = a strength', keys('strengths').includes('records'));
+  check('a wrong home location is a weakness and a quick fix', keys('weaknesses').includes('home-setup') && keys('opportunities').includes('record-fixes'));
+  // Fewer problems → fewer items, and nothing invented.
+  const calm = { ...rep, totals: { hours: 1000, ot: 50, long16: 0, over40: 0, gap: 0 }, late: { total: 0, byHouse: [], byPerson: [], gaps: [] }, homeless: [], staffing: [],
+    persons: rep.persons.map(a => ({ ...a, ot: a.staff.id === 'A' ? 50 : 0 })), periods: rep.periods.map(p => ({ ...p, ot: 25, doubles: 10, gap: 0 })) };
+  const C = mrSwot(calm);
+  check('a calm period: overtime 5.0% is moderate, and no overtime-rule, lateness or fatigue items', C.strengths.some(x => x.key === 'ot-moderate' && x.text.includes('5.0%')) && !C.threats.length && !C.weaknesses.some(x => /lateness|ot-rising|long-shifts/.test(x.key)));
+  const page = mrSwotHtml(rep, { generatedAt: '', generatedBy: '', rangeText: '' });
+  check('the page has the four boxes, the figures and the rules', ['Strengths', 'Weaknesses', 'Opportunities', 'Threats', 'SWOT figures', 'How the SWOT is worked out'].every(t => page.includes(t)));
+  check('with the Charts box off, the SWOT page has no charts', !mrSwotHtml(rep, { generatedAt: '', generatedBy: '', rangeText: '' }, { charts: false }).includes('mr-chart'));
+  check('the SWOT box off leaves the page out', !mrReportHtml(mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames), { swot: false }, { generatedAt: '', generatedBy: '', rangeText: '' }).includes('SWOT analysis'));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
