@@ -392,6 +392,8 @@ function createSchema() {
   // v133 — staff per shift [1st, 2nd, 3rd] for the Management Report's staffing
   // allocation, as JSON ('' = the house's standard pattern).
   try { db.run(`ALTER TABLE locations ADD COLUMN shift_staff TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  // v139: dated changes to staff per shift, so a change applies from its date on and earlier reports keep the old pattern.
+  try { db.run(`ALTER TABLE locations ADD COLUMN shift_staff_history TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   db.run(`CREATE TABLE IF NOT EXISTS staff (
     id TEXT PRIMARY KEY, first TEXT NOT NULL, last TEXT NOT NULL,
     title TEXT DEFAULT 'DSP', type TEXT DEFAULT 'Full-Time',
@@ -559,7 +561,8 @@ function loadDB() {
   const LOCATIONS = all('SELECT * FROM locations').map(r => ({
     id: r.id, name: r.name, rate: r.rate, mult: r.mult, notes: r.notes,
     rateHistory: JSON.parse(r.rate_history || '[]'), maxStaff: r.max_staff || 0,
-    shiftStaff: parseShiftStaff(r.shift_staff)
+    shiftStaff: parseShiftStaff(r.shift_staff),
+    shiftStaffHistory: parseShiftStaffHistory(r.shift_staff_history)
   }));
   const STAFF = all('SELECT * FROM staff').map(r => ({
     id: r.id, first: r.first, last: r.last, title: r.title,
@@ -659,8 +662,9 @@ function saveDB(data) {
   // LOCATIONS
   run('DELETE FROM locations');
   for (const l of (LOCATIONS || []))
-    run('INSERT INTO locations (id,name,rate,mult,notes,rate_history,max_staff,shift_staff) VALUES (?,?,?,?,?,?,?,?)',
-        [l.id, l.name, l.rate, l.mult, l.notes||'', JSON.stringify(l.rateHistory||[]), l.maxStaff||0, Array.isArray(l.shiftStaff) ? JSON.stringify(l.shiftStaff.map(Number)) : '']);
+    run('INSERT INTO locations (id,name,rate,mult,notes,rate_history,max_staff,shift_staff,shift_staff_history) VALUES (?,?,?,?,?,?,?,?,?)',
+        [l.id, l.name, l.rate, l.mult, l.notes||'', JSON.stringify(l.rateHistory||[]), l.maxStaff||0, Array.isArray(l.shiftStaff) ? JSON.stringify(l.shiftStaff.map(Number)) : '',
+         Array.isArray(l.shiftStaffHistory) && l.shiftStaffHistory.length ? JSON.stringify(l.shiftStaffHistory.map(h => ({ from: h.from, staff: h.staff.map(Number), note: String(h.note || '').slice(0, 200) }))) : '']);
 
   // STAFF — pto_balance is intentionally NEVER taken from the client payload.
   // It's only ever changed through the leave-request endpoints (request/approve),
@@ -1003,6 +1007,9 @@ function validateShifts(incomingShifts, staffIds) {
 // being treated as "no limit" by the capacity-check logic (which only
 // enforces a cap when maxStaff > 0), which is the opposite of what an admin
 // entering a negative number would reasonably expect it to mean.
+function parseShiftStaffHistory(json) {
+  try { const v = JSON.parse(json || '[]'); return Array.isArray(v) ? v.filter(h => h && typeof h.from === 'string' && Array.isArray(h.staff) && h.staff.length === 3) : []; } catch (e) { return []; }
+}
 function parseShiftStaff(json) {
   try { const v = JSON.parse(json || 'null'); return Array.isArray(v) && v.length === 3 ? v.map(Number) : null; } catch (e) { return null; }
 }
@@ -1012,6 +1019,18 @@ function validateLocations(incomingLocations) {
       const ss = l.shiftStaff;
       if (!Array.isArray(ss) || ss.length !== 3 || ss.some(n => !Number.isInteger(Number(n)) || Number(n) < 0 || Number(n) > 20))
         return `${l.name || 'A location'}'s staff per shift must be three whole numbers from 0 to 20`;
+    }
+    if (l.shiftStaffHistory !== undefined && l.shiftStaffHistory !== null) {
+      const hs = l.shiftStaffHistory, seen = new Set();
+      if (!Array.isArray(hs) || hs.length > 200) return `${l.name || 'A location'}'s staff per shift changes must be a list of up to 200 dated changes`;
+      for (const h of hs) {
+        if (!h || typeof h.from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(h.from) || isNaN(Date.parse(h.from + 'T00:00:00Z')))
+          return `${l.name || 'A location'}'s staff per shift change needs a real date`;
+        if (seen.has(h.from)) return `${l.name || 'A location'} has two staff per shift changes on ${h.from}`;
+        seen.add(h.from);
+        if (!Array.isArray(h.staff) || h.staff.length !== 3 || h.staff.some(n => !Number.isInteger(Number(n)) || Number(n) < 0 || Number(n) > 20))
+          return `${l.name || 'A location'}'s staff per shift must be three whole numbers from 0 to 20`;
+      }
     }
     if (l.maxStaff === undefined || l.maxStaff === null) continue;
     const maxStaff = Number(l.maxStaff);

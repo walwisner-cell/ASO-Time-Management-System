@@ -31,6 +31,7 @@ function extractFunctions(names) {
   eval(html.slice(a, b).replace('const MR_SHIFT_STARTS', 'global.MR_SHIFT_STARTS').replace('const MR_LATE_MIN', 'global.MR_LATE_MIN').replace('const MR_LATE_CONT', 'global.MR_LATE_CONT'));
 }
 {
+  { const a2 = html.indexOf('const MR_CHANGE_RULE'), b2 = html.indexOf('\n', a2); eval(html.slice(a2, b2).replace('const MR_CHANGE_RULE', 'global.MR_CHANGE_RULE')); }
   const a = html.indexOf('const MR_SLOTS'), b = html.indexOf('\n', a);
   eval(html.slice(a, b).replace('const MR_SLOTS', 'global.MR_SLOTS'));
 }
@@ -47,7 +48,7 @@ eval(extractFunctions([
   'otByLocationOn', 'otRuleText', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice', 'srBuildHouseDays',
   'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport'
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'locShiftStaffOn', 'locShiftStaffHistoryWith', 'locHasAllocation', 'mrObservedStaffing', 'mrDow', 'mrStaffingChanges', 'mrChangeText', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport'
 ]));
 
 let passed = 0, failed = 0;
@@ -183,6 +184,16 @@ const wait = (k = 30) => new Promise((res, rej) => { const t = j => http.get(`ht
     check('an unknown W-4 filing status is refused', (await request('POST', '/api/db/save', bad3, ck)).status === 403);
     const plain = JSON.parse(JSON.stringify(db)); delete plain.STAFF[0].locHistory; delete plain.STAFF[0].rateHistory;
     check('a staff record without history still saves (older browsers, imports)', (await request('POST', '/api/db/save', plain, ck)).status === 200);
+    // v139 — dated staff per shift on a location.
+    const withLoc = JSON.parse(JSON.stringify(plain));
+    withLoc.LOCATIONS = (withLoc.LOCATIONS || []).filter(l => l.name !== 'Test House').concat([{ id: 'LT1', name: 'Test House', rate: 15, mult: 1.5, maxStaff: 0, rateHistory: [], shiftStaff: [1, 1, 1], shiftStaffHistory: [{ from: '2026-11-08', staff: [2, 2, 1], note: 'From clock-ins' }] }]);
+    check('a location with dated staff per shift changes saves', (await request('POST', '/api/db/save', withLoc, ck)).status === 200);
+    const lb = (await request('GET', '/api/db/load', null, ck)).body.LOCATIONS.find(l => l.name === 'Test House');
+    check('the dated staff per shift change comes back after a reload', lb && JSON.stringify(lb.shiftStaffHistory) === JSON.stringify([{ from: '2026-11-08', staff: [2, 2, 1], note: 'From clock-ins' }]) && JSON.stringify(lb.shiftStaff) === '[1,1,1]');
+    const badL = l => { const x = JSON.parse(JSON.stringify(withLoc)); x.LOCATIONS.find(y => y.name === 'Test House').shiftStaffHistory = l; return x; };
+    check('a staff per shift change without a real date is refused', (await request('POST', '/api/db/save', badL([{ from: '11/08/2026', staff: [2, 2, 1] }]), ck)).status === 403);
+    check('two staff per shift changes on the same date are refused', (await request('POST', '/api/db/save', badL([{ from: '2026-11-08', staff: [2, 2, 1] }, { from: '2026-11-08', staff: [1, 1, 1] }]), ck)).status === 403);
+    check('staff per shift over 20 in a dated change is refused', (await request('POST', '/api/db/save', badL([{ from: '2026-11-08', staff: [21, 2, 1] }]), ck)).status === 403);
   } catch (e) { failed++; console.log('  ✗ server part failed: ' + e.message); }
   server.kill();
   console.log(`\n${passed} passed, ${failed} failed`);

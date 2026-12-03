@@ -38,6 +38,7 @@ eval(extractConst('const MR_GROUPS = {', '\n};').replace('const MR_GROUPS', 'glo
   const a = html.indexOf('const MR_SLOTS'), b = html.indexOf('\n', a);
   eval(html.slice(a, b).replace('const MR_SLOTS', 'global.MR_SLOTS'));
 }
+{ const a = html.indexOf('const MR_CHANGE_RULE'), b = html.indexOf('\n', a); eval(html.slice(a, b).replace('const MR_CHANGE_RULE', 'global.MR_CHANGE_RULE')); }
 {
   const a = html.indexOf('const MR_SWOT_RULES'), b = html.indexOf('};', a) + 2;
   eval(html.slice(a, b).replace('const MR_SWOT_RULES', 'global.MR_SWOT_RULES'));
@@ -54,7 +55,7 @@ eval(extractFunctions([
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice',
   'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', '$fmt', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport', 'mrSwot', 'mrSwotHtml', 'mrHead', 'mrFoot', 'mrBar',
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'locShiftStaffOn', 'locShiftStaffHistoryWith', 'locHasAllocation', 'mrObservedStaffing', 'mrDow', 'mrStaffingChanges', 'mrChangeText', 'mrSeenHtml', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport', 'mrSwot', 'mrSwotHtml', 'mrHead', 'mrFoot', 'mrBar',
   'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
 ]));
 global.ASO_LOGO = 'data:image/png;base64,';
@@ -458,5 +459,47 @@ console.log('\nSWOT analysis');
   check('the SWOT box off leaves the page out', !mrReportHtml(mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames), { swot: false }, { generatedAt: '', generatedBy: '', rangeText: '' }).includes('SWOT analysis'));
 }
 
+
+// ── v139: staff per shift with dates, and staffing seen from clock-ins ──
+console.log('\nStaffing seen from clock-ins');
+{
+  const L = { id: 'TH', name: 'Test House', shiftStaff: [1, 1, 1] };
+  const LH = { ...L, shiftStaffHistory: [{ from: '2026-11-08', staff: [2, 2, 1], note: 'x' }] };
+  check('before a dated change the saved pattern applies', locShiftStaffOn(LH, '2026-11-07').join() === '1,1,1');
+  check('from the change date the new pattern applies', locShiftStaffOn(LH, '2026-11-08').join() === '2,2,1' && locShiftStaffOn(LH, '2026-12-25').join() === '2,2,1');
+  check('a second change on the same date replaces the first', locShiftStaffHistoryWith(LH.shiftStaffHistory, '2026-11-08', [3, 2, 1]).length === 1 && locShiftStaffHistoryWith(LH.shiftStaffHistory, '2026-11-08', [3, 2, 1])[0].staff.join() === '3,2,1');
+  // Three weeks of shifts: one staff on each shift every day; from Wed 11/11 a second
+  // 1st-shift staff on weekdays (11/11–11/13, then 11/17–11/20); one extra on Fri 11/06 only.
+  const sh2 = [];
+  let n = 0;
+  const add = (staff, date, start, end) => sh2.push({ id: 'Z' + (++n), staff, date, location: 'Test House', start, end, shiftStatus: 'active' });
+  for (let d = 0; d < 21; d++) { const date = srAddDays('2026-11-01', d); add('A', date, '06:00', '14:00'); add('B', date, '14:00', '22:00'); add('C', date, '22:00', '06:00'); }
+  ['2026-11-06', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20'].forEach(d => add('D', d, '06:00', '14:00'));
+  const obs = mrObservedStaffing(sh2, ['Test House'], '2026-11-01', '2026-11-21');
+  const day = d => obs['Test House'].find(x => x.date === d).n.join('/');
+  check('21 days are read, 3 shifts each', obs['Test House'].length === 21);
+  check('Tue 11/10: 1 / 1 / 1; Wed 11/11: 2 / 1 / 1', day('2026-11-10') === '1/1/1' && day('2026-11-11') === '2/1/1');
+  const tie = mrObservedStaffing([{ staff: 'A', date: '2026-11-02', location: 'Test House', start: '06:00', end: '14:00' }, { staff: 'B', date: '2026-11-02', location: 'Test House', start: '06:00', end: '10:00' }], ['Test House'], '2026-11-02', '2026-11-02');
+  check('4 hours with 2 staff and 4 hours with 1: a tie counts as the smaller number', tie['Test House'][0].n[0] === 1);
+  const ch = mrStaffingChanges(obs, [L]);
+  check('one change is found, for Test House', ch.length === 1 && ch[0].house === 'Test House');
+  const c = ch[0], s1 = c.slots[0];
+  check('1st shift 1 → 2, on 4 days of the last week', c.slots.length === 1 && s1.k === 0 && s1.from === 1 && s1.to === 2 && s1.daysInWeek === 4);
+  check('first seen Wed 11/11 (the single extra on 11/06 is not a change)', s1.firstSeen === '2026-11-11');
+  check('suggested 2 / 1 / 1 from Sunday 11/08, weekdays only', c.suggest.join() === '2,1,1' && c.effective === '2026-11-08' && c.weekdaysOnly);
+  check('the change text gives the facts', mrChangeText(c).includes('1st shift 1 → 2 (first seen Wed 11/11/2026, weekdays)'));
+  check('once accepted from 11/08, no change is flagged', !mrStaffingChanges(obs, [{ ...L, shiftStaffHistory: [{ from: '2026-11-08', staff: [2, 1, 1] }] }]).length);
+  check('only 3 days with 2 staff in the last week is not enough', !mrStaffingChanges(mrObservedStaffing(sh2.filter(x => x.date !== '2026-11-20' || x.staff !== 'D'), ['Test House'], '2026-11-01', '2026-11-21'), [L]).length);
+  check('a house with no allocation is not checked', !mrStaffingChanges(obs, [{ id: 'O', name: 'Test House', shiftStaff: [0, 0, 0] }]).length);
+  // Allocation by date in the House hours figures.
+  const keepL = global.LOCATIONS, keepS = global.STAFF;
+  global.STAFF = [{ id: 'A', first: 'A', last: 'A' }, { id: 'B', first: 'B', last: 'B' }, { id: 'C', first: 'C', last: 'C' }, { id: 'D', first: 'D', last: 'D' }];
+  const SFH = mrStaffing([{ start: '2026-11-01', end: '2026-11-14', label: 'P' }], sh2, [LH])[0];
+  check('allocation follows the date: 7 days at 1/1/1 (168 h) + 7 days at 2/2/1 (280 h) = 448 h', Math.abs(SFH.alloc - 448) < 0.01);
+  check('the house shows the pattern at the end and the change in the period', SFH.need.join() === '2,2,1' && SFH.changes.length === 1 && SFH.changes[0].from === '2026-11-08' && SFH.changes[0].before.join() === '1,1,1');
+  const SFno = mrStaffing([{ start: '2026-11-01', end: '2026-11-07', label: 'P' }], sh2, [LH])[0];
+  check('a report before the change keeps 1/1/1 (168 h) and shows no change', Math.abs(SFno.alloc - 168) < 0.01 && SFno.need.join() === '1,1,1' && !SFno.changes.length);
+  global.LOCATIONS = keepL; global.STAFF = keepS;
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

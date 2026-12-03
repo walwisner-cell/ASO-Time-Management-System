@@ -73,6 +73,23 @@ The SWOT page comes right after House hours against allocation. It is worked out
 
 With the 09/27 – 11/21/2026 timesheets the SWOT gives 4 strengths, 8 weaknesses, 4 opportunities and 4 threats. (One of the weaknesses, "pay periods not confirmed", only appears when payroll has not been confirmed.)
 
+## Staff per shift seen from the clock-ins (since v139)
+
+The system works out how many staff each house really runs on each shift from the clock-ins, and tells you when that changes.
+
+- **How it reads a shift.** For each house, day and shift (1st 6 AM – 2 PM, 2nd 2 PM – 10 PM, 3rd 10 PM – 6 AM), it counts the number of staff on duty for most of the 8 hours. If it is an exact tie, it takes the smaller number.
+- **What counts as usual.** A shift's usual number is the one seen on 4 or more days of the week (Sunday – Saturday). If no number reaches 4 days, the week shows "varies".
+- **When it flags a change.** It compares the last week with the staff per shift in force. If they differ, it flags a change. It then looks back week by week while the new number shows on 3 or more days. "First seen" is the first day with the new number. The suggested start date is the Sunday of the earliest of those weeks. A single unusual day is never a change.
+- **On the Locations page.** A "From clock-ins" column shows what the last 4 weeks of clock-ins say. It reads either "matches" or "changed", and a changed house has a **Review** button. Review shows the facts and a start date. **Accept change** adds the new staff per shift from that date. Nothing changes until you click Accept.
+- **Dated staff per shift.** A change applies from its date on. Each day of a report is allocated by the pattern in force that day, so earlier reports keep the pattern they had. The Edit Location form has a "Change takes effect from" date and lists the dated changes, each of which you can remove. If you leave the date blank, the change applies from today. The exception is a house with no dated changes yet, where a blank date updates the pattern for all dates, as before.
+- **In the Management Report.** The House hours page shows a change in the Staff per shift column, for example "1 / 1 / 1 → 2 / 2 / 1 from 11/08". Under it, a table compares each house's setting with the clock-ins. The SWOT lists a changed house under Opportunities. The CSV has every day's reading.
+
+With the 09/27 – 11/21/2026 timesheets, five houses match their settings. Gabriella House shows a change:
+
+- 1st shift: 1 → 2, first seen Wed 11/11.
+- 2nd shift: 1 → 2, first seen Mon 11/16.
+- Both are weekdays only. The suggested pattern is 2 / 2 / 1 from Sun 11/08.
+
 ## Lateness
 
 House shifts start every 8 hours: 6:00 AM, 2:00 PM and 10:00 PM. A shift that starts **15 minutes or more** after the start it belongs to counts as a late start, however late it is. That includes hours late.
@@ -142,4 +159,4 @@ That check used ASO's real staff data, so it is not part of the files in this up
 
 ## Tests
 
-`node test-management-report.js` runs 155 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.
+`node test-management-report.js` runs 172 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.
