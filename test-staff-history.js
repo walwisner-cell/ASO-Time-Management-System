@@ -47,7 +47,7 @@ eval(extractFunctions([
   'staffChangeDateProblem', 'staffDefaultEffective',
   'otByLocationOn', 'otRuleText', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice', 'srBuildHouseDays',
-  'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', 'esc',
+  'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'isTempStaff', 'staffById', 'shiftBreakMin', 'esc',
   'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'locShiftStaffOn', 'locShiftStaffHistoryWith', 'locHasAllocation', 'mrObservedStaffing', 'mrDow', 'mrStaffingChanges', 'mrChangeText', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport'
 ]));
 
@@ -194,6 +194,15 @@ const wait = (k = 30) => new Promise((res, rej) => { const t = j => http.get(`ht
     check('a staff per shift change without a real date is refused', (await request('POST', '/api/db/save', badL([{ from: '11/08/2026', staff: [2, 2, 1] }]), ck)).status === 403);
     check('two staff per shift changes on the same date are refused', (await request('POST', '/api/db/save', badL([{ from: '2026-11-08', staff: [2, 2, 1] }, { from: '2026-11-08', staff: [1, 1, 1] }]), ck)).status === 403);
     check('staff per shift over 20 in a dated change is refused', (await request('POST', '/api/db/save', badL([{ from: '2026-11-08', staff: [21, 2, 1] }]), ck)).status === 403);
+    // v141 — the break setting for Temporary staff.
+    const tmp = JSON.parse(JSON.stringify(withLoc)); Object.assign(tmp.STAFF[0], { type: 'Temporary', tempBreak: true });
+    check('a Temporary staff member with the break ticked saves', (await request('POST', '/api/db/save', tmp, ck)).status === 200);
+    const tb = (await request('GET', '/api/db/load', null, ck)).body.STAFF.find(x => x.id === tmp.STAFF[0].id);
+    check('the type and the break setting come back after a reload', tb.type === 'Temporary' && tb.tempBreak === true);
+    const tmp2 = JSON.parse(JSON.stringify(tmp)); tmp2.STAFF[0].tempBreak = false;
+    check('unticking it saves and comes back as no', (await request('POST', '/api/db/save', tmp2, ck)).status === 200 && (await request('GET', '/api/db/load', null, ck)).body.STAFF.find(x => x.id === tmp.STAFF[0].id).tempBreak === false);
+    const tmp3 = JSON.parse(JSON.stringify(tmp)); tmp3.STAFF[0].tempBreak = 'yes';
+    check('a break setting that is not yes/no is refused', (await request('POST', '/api/db/save', tmp3, ck)).status === 403);
   } catch (e) { failed++; console.log('  ✗ server part failed: ' + e.message); }
   server.kill();
   console.log(`\n${passed} passed, ${failed} failed`);

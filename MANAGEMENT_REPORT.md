@@ -90,6 +90,46 @@ With the 09/27 – 11/21/2026 timesheets, five houses match their settings. Gabr
 - 2nd shift: 1 → 2, first seen Mon 11/16.
 - Both are weekdays only. The suggested pattern is 2 / 2 / 1 from Sun 11/08.
 
+## Temporary staff group (since v141)
+
+The **Staff group** choice has a third group, **Temporary staff**. It covers everyone whose Staff Type is "Temporary", at any location. Temporary staff are not counted in the DSP or Office report, so those reports keep comparing like with like.
+
+The Temporary staff report has the same pages as the others: hours, overtime, the overtime rule check, locations and fatigue, the SWOT, and the staff report. Lateness at the houses is checked for them too. The House hours page stays in the DSP report, because it already counts everyone recorded at a house, temporary staff included.
+
+## Staff report: one person, or every person (since v140)
+
+The staff report is part of the Management Report, so only managers can open it. To use it, choose it under **Report** at the top of the page:
+
+- **Management report (whole team)**: the report as before.
+- **Staff report — one person**: pick the person under **Person**.
+- **Staff report — every person**: one section for each person in the group, each starting on a new page.
+
+Each person's section has:
+
+1. **The person**: position, home location, employment type, number of shifts, and how many of the pay periods they worked in.
+2. **Tiles**: total hours (and per week), overtime (and its share of all overtime), late starts and time late, shifts of 16 hours or more, the most days in a row, and hours above 40 a week not paid as overtime. Each tile shows the average for all staff in the report beside it.
+3. **Points to note**: facts set by fixed rules, in neutral words. They cover:
+   - pay periods with no hours
+   - late starts, and how many staff had more (or "the most of any staff" when 3 or more and no one had more)
+   - overtime and its share
+   - hours above 40 not paid as overtime
+   - shifts of 16+ hours
+   - the longest run of days in a row (7 or more)
+   - workweeks of 60+ hours
+   - hours away from the home location
+   - times they stayed on to cover a late start
+
+   There is no judgment wording.
+4. **By pay period**: hours, overtime, late starts and 16+ hour shifts in each period, with charts.
+5. **Late starts**: each one with the date, house, shift, when it should have started, when they clocked in, how late, and who covered.
+6. **Shifts of 16 hours or more**, **workweeks** (Sunday – Saturday: days worked, hours, above 40, overtime paid that week; 60+ in red), **where the hours were worked**, and **stayed on to cover late starts**.
+
+A person's figures come from the same build as the team pages, so they always add up to the team's.
+
+- **⬇ PDF** saves the file as, for example, ASO_Staff_Report_Nancy_Gbollie_2026-09-27_to_2026-11-21.pdf.
+- **CSV** gives each person's totals, points to note, late starts and long shifts.
+- For every person at once (about 100 pages for 36 staff), **Print**, then "Save as PDF", is quicker than the PDF button and gives a smaller file.
+
 ## Lateness
 
 House shifts start every 8 hours: 6:00 AM, 2:00 PM and 10:00 PM. A shift that starts **15 minutes or more** after the start it belongs to counts as a late start, however late it is. That includes hours late.
@@ -159,4 +199,4 @@ That check used ASO's real staff data, so it is not part of the files in this up
 
 ## Tests
 
-`node test-management-report.js` runs 172 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.
+`node test-management-report.js` runs 183 checks. Among other things, they check that each report includes the right people, that the totals match the pay calculation and add up across periods, locations and people, the overtime rule figures, the issues and actions, the lateness rule (15 minutes, the three shift starts, a start after midnight, a shift carried straight on, Office and rejected shifts), and that the printed pages show no blank values.

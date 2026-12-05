@@ -54,8 +54,8 @@ eval(extractFunctions([
   'calcClockHours', 'clockEntryMissingMealBreak', 'shiftMissingMealBreak', 'getLocRate', 'getLocOTMult', 'shiftPayRate',
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
   'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srIsOffice',
-  'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'shiftBreakMin', '$fmt', 'esc',
-  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'locShiftStaffOn', 'locShiftStaffHistoryWith', 'locHasAllocation', 'mrObservedStaffing', 'mrDow', 'mrStaffingChanges', 'mrChangeText', 'mrSeenHtml', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport', 'mrSwot', 'mrSwotHtml', 'mrHead', 'mrFoot', 'mrBar',
+  'officeBreakMinutes', 'isOfficeLocation', 'isWeekendDate', 'isTempStaff', 'staffById', 'shiftBreakMin', '$fmt', 'esc',
+  'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'locShiftStaffOn', 'locShiftStaffHistoryWith', 'locHasAllocation', 'mrObservedStaffing', 'mrDow', 'mrStaffingChanges', 'mrChangeText', 'mrSeenHtml', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport', 'mrSwot', 'mrSwotHtml', 'mrRuns', 'mrPersonDetail', 'mrPersonHtml', 'mrStaffReportHtml', 'mrHead', 'mrFoot', 'mrBar',
   'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
 ]));
 global.ASO_LOGO = 'data:image/png;base64,';
@@ -500,6 +500,33 @@ console.log('\nStaffing seen from clock-ins');
   const SFno = mrStaffing([{ start: '2026-11-01', end: '2026-11-07', label: 'P' }], sh2, [LH])[0];
   check('a report before the change keeps 1/1/1 (168 h) and shows no change', Math.abs(SFno.alloc - 168) < 0.01 && SFno.need.join() === '1,1,1' && !SFno.changes.length);
   global.LOCATIONS = keepL; global.STAFF = keepS;
+}
+
+// ── v140: Staff report ──
+console.log('\nStaff report (one person, or each person)');
+{
+  check('7 days in a row is a run; 6 is not; a gap ends a run', mrRuns(['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07']).length === 1 && !mrRuns(['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06']).length && mrRuns(['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10', '2026-10-11']).map(r => r.len).join() === '7');
+  const keepS = global.STAFF, keepSh = global.SHIFTS;
+  global.STAFF = [S('P1', 'Pam', 'Long', 'DSP', 'Usene House'), S('P2', 'Pat', 'Night', 'DSP', 'Usene House'), S('P3', 'Peg', 'Early', 'DSP', 'Atima House')];
+  const shs = [];
+  for (let d = 0; d < 8; d++) shs.push(sh('P1', srAddDays('2026-10-12', d), 'Usene House', d === 2 ? '06:30' : '06:00', '22:00'));
+  shs.push(sh('P2', '2026-10-13', 'Usene House', '22:00', '06:40'));
+  shs.push(sh('P3', '2026-10-14', 'Atima House', '06:00', '14:00'));
+  global.SHIFTS = shs;
+  const R2 = mrBuildManagementReport('dsp', periods, computeShiftsWithOT(), STAFF, locNames);
+  const pam = R2.persons.find(a => a.staff.id === 'P1'), D = mrPersonDetail(R2, pam);
+  check('Pam: 8 shifts, 8 days in a row, every shift 16 hours or more but the late one (15.5 h)', pam.rows.length === 8 && D.runs.length === 1 && D.runs[0].len === 8 && D.long16.length === 7);
+  check('Pam: 1 late start (30 min, 10/14), covered by Pat staying to 6:40', D.late.length === 1 && D.late[0].date === '2026-10-14' && D.late[0].minutes === 30 && D.late[0].coveredBy.some(c => c.name === 'Pat Night'));
+  check('the person\'s late starts add up to the team\'s', R2.persons.reduce((s, a) => s + mrPersonDetail(R2, a).late.length, 0) === R2.late.total);
+  check('Pam\'s points to note state the facts', D.notes.some(t => t.startsWith('1 late start, 30 min in all')) && D.notes.some(t => t.startsWith('Worked 8 days in a row, 10/12/2026 – 10/19/2026')) && D.notes.some(t => t.startsWith('7 shifts of 16 hours or more')));
+  check('Pat stayed on to cover once (30 min)', mrPersonDetail(R2, R2.persons.find(a => a.staff.id === 'P2')).notes.some(t => t === 'Stayed on to cover a late start 1 time (30 min).'));
+  check('Peg: no late starts and no overtime, said plainly', (() => { const n = mrPersonDetail(R2, R2.persons.find(a => a.staff.id === 'P3')).notes; return n.includes('No late starts in these pay periods.') && n.includes('No overtime.'); })());
+  check('workweeks are full Sunday–Saturday weeks with hours and above 40', D.weeks.length >= 1 && D.weeks.every(w => Math.abs(w.over40 - Math.max(0, w.hours - 40)) < 0.001));
+  const one = mrStaffReportHtml(R2, [pam], { charts: true }, { generatedAt: '', generatedBy: '', rangeText: '' });
+  check('one person = one section, titled with the name, with points to note, late starts, long shifts, workweeks and where they worked', (one.match(/<section/g) || []).length === 1 && ['Staff report · Pam Long', 'Points to note', 'Late starts (15+', 'Shifts of 16 hours or more', 'Workweeks (Sunday', 'Where the hours were worked', 'For management only'].every(t => one.includes(t)));
+  check('every person = one section each', (mrStaffReportHtml(R2, R2.persons, { charts: false }, { generatedAt: '', generatedBy: '', rangeText: '' }).match(/<section/g) || []).length === R2.persons.length);
+  check('with Charts off, no charts', !mrStaffReportHtml(R2, [pam], { charts: false }, { generatedAt: '', generatedBy: '', rangeText: '' }).includes('mr-chart'));
+  global.STAFF = keepS; global.SHIFTS = keepSh;
 }
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

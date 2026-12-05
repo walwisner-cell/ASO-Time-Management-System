@@ -1050,7 +1050,8 @@ function validateLocations(incomingLocations) {
 // fabricated value — an extra zero is the realistic failure mode here).
 // v127 — staff fields kept in staff.extra_data. Only these keys are kept, so the
 // column cannot grow with anything else a browser might put on a staff record.
-const STAFF_EXTRA_KEYS = ['filingStatus', 'w4Step3', 'w4Step4a', 'w4Step4b', 'w4Step4c', 'locHistory', 'rateHistory'];
+// v141: tempBreak = for a Temporary staff member, take the unpaid break off their weekday shifts (true / false).
+const STAFF_EXTRA_KEYS = ['filingStatus', 'w4Step3', 'w4Step4a', 'w4Step4b', 'w4Step4c', 'locHistory', 'rateHistory', 'tempBreak'];
 function staffExtraFrom(json) {
   let x = {};
   try { x = JSON.parse(json || '{}') || {}; } catch (e) { x = {}; }
@@ -1087,6 +1088,8 @@ function validateStaffHistory(s, displayName) {
   }
   if (s.filingStatus !== undefined && s.filingStatus !== null && s.filingStatus !== '' && !['single', 'mfj', 'hoh'].includes(s.filingStatus))
     return `${displayName}'s W-4 filing status is not valid`;
+  if (s.tempBreak !== undefined && s.tempBreak !== null && typeof s.tempBreak !== 'boolean')
+    return `${displayName}'s break setting must be yes or no`;
   return null;
 }
 

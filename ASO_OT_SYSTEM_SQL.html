@@ -1561,6 +1561,8 @@
   .sr-sheet .mr-bad { color:#aa2d28; font-weight:700; }
   #mr-output { overflow-x:auto; padding-bottom:8px; }
   /* v138 — SWOT analysis */
+  .mr-notes { margin:4px 0 0 18px; padding:0; font-size:11px; line-height:1.45; color:#16283c; }
+  .mr-notes li { margin:0 0 3px; }
   .mr-swot { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:8px; }
   .mr-swot-box { border:1px solid #cdd5e0; border-top-width:4px; border-radius:4px; padding:7px 10px; font-size:10px; line-height:1.35; color:#16283c; }
   .mr-swot-box ol { margin:4px 0 0 16px; padding:0; }
@@ -2425,11 +2427,24 @@
               <select id="mr-group" onchange="mrGenerate()">
                 <option value="dsp">DSP staff — houses</option>
                 <option value="office">Office staff</option>
+                <option value="temp">Temporary staff</option>
               </select>
             </div>
             <div>
               <label class="sr-lbl" for="mr-last">📅 Last pay period in the report</label>
               <select id="mr-last" onchange="mrGenerate()" style="border-color:var(--accent);color:var(--accent2);font-family:var(--mono);font-weight:600"></select>
+            </div>
+            <div>
+              <label class="sr-lbl" for="mr-view">📄 Report</label>
+              <select id="mr-view" onchange="mrGenerate()">
+                <option value="team">Management report (whole team)</option>
+                <option value="one">Staff report — one person</option>
+                <option value="all">Staff report — every person</option>
+              </select>
+            </div>
+            <div id="mr-person-wrap" style="display:none">
+              <label class="sr-lbl" for="mr-person">👤 Person</label>
+              <select id="mr-person" onchange="mrGenerate()"></select>
             </div>
             <div>
               <label class="sr-lbl" for="mr-count">🗓️ How many pay periods</label>
@@ -2932,7 +2947,8 @@
             <div class="form-field"><label>Last Name</label><input type="text" id="st-last" placeholder="Last name"></div>
             <div class="form-field"><label>Job Title</label><input type="text" id="st-title" placeholder="e.g. DSP" value="DSP"></div>
             <div class="form-field"><label>Staff Type</label>
-              <select id="st-type"><option>Full-Time</option><option>Part-Time</option><option>PRN</option></select></div>
+              <select id="st-type" onchange="tempBreakToggle('st')"><option>Full-Time</option><option>Part-Time</option><option>PRN</option><option value="Temporary">Temporary (temp staff)</option></select>
+              <label id="st-tempbreak-wrap" style="display:none;margin-top:8px;font-size:12px;font-weight:500;color:var(--text2);text-transform:none;letter-spacing:0;font-family:inherit;cursor:pointer"><input type="checkbox" id="st-tempbreak" style="width:auto;height:auto;margin:0 6px 0 0;padding:0;vertical-align:middle"> Take the unpaid Office break off (Office shifts only, Mon–Fri, 5+ hours)</label></div>
             <div class="form-field"><label>Primary Location</label><select id="st-loc"></select></div>
             <div class="form-field"><label>Pay Rate ($/hr)</label><input type="number" id="st-rate" step="0.25" min="0" max="500" placeholder="0.00"></div>
             <div class="form-field"><label>Start Date</label><input type="date" id="st-start"></div>
@@ -4067,9 +4083,10 @@
       <div class="form-field"><label>Last Name</label><input type="text" id="staff-edit-last" style="width:100%"></div>
       <div class="form-field"><label>Job Title</label><input type="text" id="staff-edit-title" style="width:100%"></div>
       <div class="form-field"><label>Staff Type</label>
-        <select id="staff-edit-type" style="width:100%">
-          <option>Full-Time</option><option>Part-Time</option><option>PRN</option>
+        <select id="staff-edit-type" style="width:100%" onchange="tempBreakToggle('staff-edit')">
+          <option>Full-Time</option><option>Part-Time</option><option>PRN</option><option value="Temporary">Temporary (temp staff)</option>
         </select>
+        <label id="staff-edit-tempbreak-wrap" style="display:none;margin-top:8px;font-size:12px;font-weight:500;color:var(--text2);text-transform:none;letter-spacing:0;font-family:inherit;cursor:pointer"><input type="checkbox" id="staff-edit-tempbreak" style="width:auto;height:auto;margin:0 6px 0 0;padding:0;vertical-align:middle"> Take the unpaid Office break off (Office shifts only, Mon–Fri, 5+ hours)</label>
       </div>
       <div class="form-field"><label>Primary Location</label>
         <select id="staff-edit-loc" style="width:100%"></select>
@@ -4732,6 +4749,11 @@ function calcHours(start, end) {
 // have an unpaid break taken off (30 minutes unless changed in Pay Settings),
 // when the shift is at least the meal break threshold long (5 hrs unless changed).
 // Saturday and Sunday shifts have no break taken off. Only the Office location.
+// v141 — the break tick box shows only for Temporary staff.
+function tempBreakToggle(prefix) {
+  const t = document.getElementById(prefix + '-type'), w = document.getElementById(prefix + '-tempbreak-wrap');
+  if (t && w) w.style.display = t.value === 'Temporary' ? 'block' : 'none';
+}
 function officeBreakMinutes() {
   const v = PAY_CONFIG && PAY_CONFIG.officeBreakMin;
   return (v === undefined || v === null || v === '') ? 30 : Math.max(0, Number(v) || 0);
@@ -4743,13 +4765,23 @@ function isWeekendDate(iso) {
   const w = d.getDay();
   return w === 0 || w === 6;
 }
-function shiftBreakMin(location, date, rawHours) {
+// v141/v142 — Temporary staff. The break only ever applies to shifts at the
+// Office (Mon–Fri, at or above the threshold). For a staff member whose Staff
+// Type is "Temporary", it applies only when "Take the break off" is ticked on
+// their record; unticked = no break, even at the Office. Shifts at the houses
+// never have a break taken off, for anyone. Everyone else keeps the Office rule.
+function isTempStaff(st) { return !!st && String(st.type || '').trim().toLowerCase() === 'temporary'; }
+function staffById(id) { return id && typeof STAFF !== 'undefined' ? (STAFF || []).find(s => s && s.id === id) || null : null; }
+function shiftBreakMin(location, date, rawHours, staffId) {
   const mins = officeBreakMinutes();
-  if (!mins || !isOfficeLocation(location) || isWeekendDate(date)) return 0;
+  if (!mins || isWeekendDate(date) || !isOfficeLocation(location)) return 0;
+  const st = staffById(staffId);
+  if (isTempStaff(st) && st.tempBreak !== true) return 0;
   const threshold = (PAY_CONFIG && PAY_CONFIG.mealBreakThresholdHours) || 5;
   if (!(rawHours >= threshold)) return 0;
   return mins;
 }
+function breakLabel(staffId) { return 'Office break'; }
 // v124 — Office weekday shifts entered before the break rule (v123) still carry
 // the full time. These are the ones in the current pay period (and later) that
 // can be fixed in one click: entered by hand, not locked, no break yet, and hours
@@ -4765,7 +4797,7 @@ function officeBreakCandidates() {
     if (typeof entryRowOk === 'function' && !entryRowOk(sh)) return false;
     const raw = calcHours(sh.start, sh.end);
     if (Math.abs(Number(sh.hours) - raw) > 0.01) return false;
-    return shiftBreakMin(sh.location, sh.date, raw) > 0;
+    return shiftBreakMin(sh.location, sh.date, raw, sh.staff) > 0;
   });
 }
 function renderOfficeBreakBanner() {
@@ -4809,9 +4841,9 @@ function applyOfficeBreakToOpenPeriod() {
 }
 
 // Paid hours for a manually entered shift, after any Office break.
-function paidShiftHours(location, date, start, end) {
+function paidShiftHours(location, date, start, end, staffId) {
   const raw = calcHours(start, end);
-  const breakMin = shiftBreakMin(location, date, raw);
+  const breakMin = shiftBreakMin(location, date, raw, staffId);
   return { raw, breakMin, hours: Math.round((raw - breakMin / 60) * 100) / 100 };
 }
 
@@ -7651,9 +7683,10 @@ function updateHoursPreview(startPrefix, endPrefix, previewId) {
     const pre = startPrefix.replace(/start$/, '');
     const locEl = document.getElementById(pre + 'location');
     const dateEl = document.getElementById(pre + 'date');
-    const r = paidShiftHours(locEl ? locEl.value : '', dateEl ? dateEl.value : '', start, end);
+    const stEl = document.getElementById(pre + 'staff');
+    const r = paidShiftHours(locEl ? locEl.value : '', dateEl ? dateEl.value : '', start, end, stEl ? stEl.value : '');
     document.getElementById(previewId).textContent = r.breakMin
-      ? `= ${numFmt(r.hours)} hrs (${numFmt(r.raw)} hrs − ${r.breakMin} min Office break)`
+      ? `= ${numFmt(r.hours)} hrs (${numFmt(r.raw)} hrs − ${r.breakMin} min ${breakLabel(stEl ? stEl.value : '')})`
       : `= ${numFmt(r.hours)} hrs`;
   }
 }
@@ -7803,7 +7836,7 @@ function renderTimesheetTable() {
       <td style="color:var(--text);font-weight:500;${isRejected?'text-decoration:line-through':''}">${name}<div style="font-size:10px;color:var(--text3);font-weight:400">${esc(s.staff)}</div></td>
       <td style="color:var(--text2)">${esc(s.location)}</td>
       <td class="mono" style="white-space:nowrap">${esc(fmtTime(s.start))} \u2013 ${esc(fmtTime(s.end))}${shiftTypeBadge(tsTypes.get(s.id))}</td>
-      <td class="mono" style="color:var(--accent2);font-weight:600">${numFmt(s.hours)}${s.breakMin ? `<div style="font-size:10px;color:var(--text3);font-weight:400" title="${s.breakMin}-minute unpaid Office break taken off">−${s.breakMin}m break</div>` : ''}</td>
+      <td class="mono" style="color:var(--accent2);font-weight:600">${numFmt(s.hours)}${s.breakMin ? `<div style="font-size:10px;color:var(--text3);font-weight:400" title="${s.breakMin}-minute unpaid break taken off">−${s.breakMin}m break</div>` : ''}</td>
       <td class="mono">${$fmt(s.locRate)}</td>
       <td class="mono">${$fmt(s.regPay)}</td>
       <td class="mono" style="color:${hasOT?'var(--warn)':'var(--text3)'}">${hasOT?numFmt(s.otHrs):'—'}</td>
@@ -7859,7 +7892,7 @@ function addShift() {
     showToast(`🔒 ${lockRec.periodLabel} has been confirmed for payroll and is locked. Unlock it from the Payroll & Taxes page to make changes.`, 'danger');
     return;
   }
-  const paid = paidShiftHours(location, date, start, end);   // v123 — Office weekday break
+  const paid = paidShiftHours(location, date, start, end, staff);   // v123 — Office weekday break (v141: temporary staff too)
   const hours = paid.hours;
   const breakMin = paid.breakMin;
 
@@ -7916,9 +7949,9 @@ function addShift() {
   SHIFTS.unshift(newShift);
   const stName = STAFF.find(x=>x.id===staff);
   auditLog('ADD_SHIFT', `Shift added: ${stName ? stName.last+', '+stName.first : staff} @ ${location}`,
-    `Date: ${date} · ${start}–${end} · ${numFmt(hours)} hrs${breakMin ? ` (after ${breakMin} min Office break)` : ''}`);
+    `Date: ${date} · ${start}–${end} · ${numFmt(hours)} hrs${breakMin ? ` (after ${breakMin} min ${breakLabel(staff)})` : ''}`);
   dbSave();
-  showToast(`Shift added — ${numFmt(hours)} hrs${breakMin ? ` (${breakMin} min Office break taken off)` : ''}`);
+  showToast(`Shift added — ${numFmt(hours)} hrs${breakMin ? ` (${breakMin} min ${breakLabel(staff)} taken off)` : ''}`);
   renderTimesheetTable();
   renderTimesheetPeriodContext();
   checkNewPeriod();
@@ -8180,7 +8213,7 @@ function saveEditShift() {
   if (!date || !staff) { showToast('Date and staff are required', 'danger'); return; }
   if (!location) { showToast('Location is required', 'danger'); return; }
   if (!start || !end) { showToast('Select a valid start and end time', 'danger'); return; }
-  const paid = paidShiftHours(location, date, start, end);   // v123 — Office weekday break
+  const paid = paidShiftHours(location, date, start, end, staff);   // v123 — Office weekday break (v141: temporary staff too)
   const hours = paid.hours;
 
   // ── Same-pay-period enforcement ──
@@ -9606,6 +9639,7 @@ function addStaff() {
     id, first, last,
     title: document.getElementById('st-title').value,
     type: document.getElementById('st-type').value,
+    ...(document.getElementById('st-type').value === 'Temporary' ? { tempBreak: document.getElementById('st-tempbreak').checked } : {}),
     loc: document.getElementById('st-loc').value,
     rate,
     start: document.getElementById('st-start').value || todayLocalISO(),
@@ -9614,6 +9648,7 @@ function addStaff() {
     salaryAmount
   });
   ['st-first','st-last','st-rate','st-start','st-salary'].forEach(id => document.getElementById(id).value='');
+  document.getElementById('st-tempbreak').checked = false;
   document.getElementById('st-title').value = 'DSP';
   document.getElementById('st-paytype').value = 'hourly';
   onAddStaffPayTypeChange();
@@ -9705,6 +9740,8 @@ function openEditStaffModal(id) {
   // Set type dropdown
   const typeEl = document.getElementById('staff-edit-type');
   Array.from(typeEl.options).forEach(opt => { opt.selected = (opt.value === s.type); });
+  document.getElementById('staff-edit-tempbreak').checked = s.tempBreak === true;
+  tempBreakToggle('staff-edit');
 
   // Set status dropdown
   const statusEl = document.getElementById('staff-edit-status');
@@ -9756,7 +9793,9 @@ function saveEditStaff() {
   const oldLoc = s.loc;
   const oldStatus = s.status;
   s.title  = document.getElementById('staff-edit-title').value.trim();
+  const oldType = s.type, oldTempBreak = s.tempBreak === true;
   s.type   = document.getElementById('staff-edit-type').value;
+  if (s.type === 'Temporary') s.tempBreak = document.getElementById('staff-edit-tempbreak').checked; else delete s.tempBreak;
   s.loc    = newLoc;
   s.rate   = rateVal;
   s.start  = document.getElementById('staff-edit-start').value || s.start;
@@ -9773,6 +9812,8 @@ function saveEditStaff() {
   if (oldLoc !== s.loc) changes.push(`Location: ${oldLoc} → ${s.loc} from ${formatDateDisplay(effFrom)}`);
   if (rateChanged) changes.push(`Pay rate: ${$fmt(oldRate)}/hr → ${$fmt(s.rate)}/hr from ${formatDateDisplay(effFrom)}`);
   if (oldStatus !== s.status) changes.push(`Status: ${oldStatus} → ${s.status}`);
+  if (oldType !== s.type) changes.push(`Staff type: ${oldType || '—'} → ${s.type}`);
+  if (s.type === 'Temporary' && oldTempBreak !== (s.tempBreak === true)) changes.push(`Break taken off weekday shifts: ${s.tempBreak ? 'yes' : 'no'} (new shifts from now on)`);
   const logType = (oldStatus === 'Active' && s.status === 'Inactive') ? 'DEACTIVATE_STAFF' : 'EDIT_STAFF';
   auditLog(logType, `Staff updated: ${last}, ${first} (${id})`, changes.length ? changes.join(' · ') : 'Details updated');
 
@@ -11615,7 +11656,9 @@ const MR_GROUPS = {
   dsp:    { label: 'DSP staff — houses', short: 'DSP', person: 'DSP', people: 'DSP staff',
             who: 'Direct Support Professional (DSP) staff whose home location is a house (or Lead Staff). Office staff are not included.' },
   office: { label: 'Office staff', short: 'Office', person: 'Office staff member', people: 'Office staff',
-            who: 'Staff whose home location is the Office, of any position. Staff based at the houses are not included.' }
+            who: 'Staff whose home location is the Office, of any position. Staff based at the houses are not included.' },
+  temp:   { label: 'Temporary staff', short: 'Temp', person: 'temporary staff member', people: 'temporary staff',
+            who: 'Staff whose Staff Type is Temporary, at any location. They are not in the DSP or Office report.' }
 };
 let _mrLast = null;
 
@@ -11625,6 +11668,7 @@ let _mrLast = null;
 // Anyone else (for example a manager based at a house) is in neither report.
 function mrGroupOf(st) {
   if (!st) return 'other';
+  if (String(st.type || '').trim().toLowerCase() === 'temporary') return 'temp';   // v141
   if (srIsOffice(st)) return 'office';
   const t = String(st.title || '').trim();
   if (!t || /\bdsp\b/i.test(t) || /direct support/i.test(t)) return 'dsp';
@@ -11822,6 +11866,115 @@ function mrSeenHtml(rep) {
   return `<div class="sr-h" style="margin-top:12px">Staff per shift seen from the clock-ins</div>
     <table class="sr-table"><thead><tr><th>House</th><th class="sr-num">Set (at the end)</th><th class="sr-num">Seen in the last week${wkStart ? ` (from ${esc(srShortDate(wkStart))})` : ''}</th><th>Staffing pattern</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="sr-key">Seen = for each shift, the number of staff on duty for most of the 8 hours, on 4 or more days of the last week (Sunday – Saturday). A change is flagged when that differs from the staff per shift set; it is traced back through earlier weeks with the new number on 3 or more days. "varies" = no number on 4 or more days. The system never changes the staff per shift by itself.</div>`;
+}
+
+// ── v140: Staff report — the Management Report for one person, or each person ──
+// Management only (it sits inside the Management Report, which only managers
+// can open). Every figure comes from the same build as the team pages, so a
+// person's numbers always add up to the team's. "Points to note" are facts
+// set by fixed rules, in neutral words — no judgments.
+function mrRuns(dates) {
+  const ds = [...new Set(dates)].sort(), out = [];
+  if (!ds.length) return out;
+  let start = ds[0], prev = ds[0], len = 1;
+  const flush = () => { if (len >= 7) out.push({ start, end: prev, len }); };
+  for (let i = 1; i < ds.length; i++) {
+    if (calendarDayDiff(prev, ds[i]) === 1) { len++; prev = ds[i]; } else { flush(); start = ds[i]; prev = ds[i]; len = 1; }
+  }
+  flush();
+  return out.sort((a, b) => b.len - a.len || a.start.localeCompare(b.start));
+}
+function mrPersonDetail(rep, a) {
+  const id = a.staff.id, L = rep.late || { items: [], byPerson: [], coverers: [] };
+  const n = rep.persons.length || 1;
+  const late = (L.items || []).filter(x => x.staffId === id).sort((x, y) => x.date.localeCompare(y.date) || mrMin(x.start) - mrMin(y.start));
+  const lateMin = late.reduce((s, x) => s + x.minutes, 0);
+  const rows = (a.rows || []).slice().sort((x, y) => x.date.localeCompare(y.date) || mrMin(x.start) - mrMin(y.start));
+  const long16 = rows.filter(x => x.hours >= 16);
+  const runs = mrRuns(rows.map(x => x.date));
+  const weeks = (a.weeks || []).slice().sort((x, y) => x.start.localeCompare(y.start));
+  const high = weeks.filter(w => w.hours >= 60);
+  const places = {};
+  rows.forEach(x => { const k = x.location || '—'; if (!places[k]) places[k] = { name: k, hours: 0, shifts: 0 }; places[k].hours += x.hours; places[k].shifts++; });
+  const placeList = Object.values(places).sort((x, y) => y.hours - x.hours);
+  const cov = (L.coverers || []).find(c => c.staffId === id) || null;
+  const lateCounts = (L.byPerson || []).map(p => p.count);
+  const moreLate = lateCounts.filter(c => c > late.length).length;
+  const avg = { total: rep.totals.hours / n, ot: rep.totals.ot / n, late: (L.total || 0) / n, long16: rep.totals.long16 / n };
+  const perPeriod = rep.periods.map((p, i) => ({ label: p.label, short: mrShortPeriod(p), total: a.per[i] ? a.per[i].total : 0, ot: a.per[i] ? a.per[i].ot : 0, worked: !!a.per[i],
+    late: late.filter(x => x.period === i).length, long16: rows.filter(x => x.pi === i && x.hours >= 16).length }));
+  // Points to note: facts, fixed rules, neutral words.
+  const notes = [];
+  const missed = perPeriod.filter(p => !p.worked);
+  if (missed.length) notes.push(`No hours recorded in ${missed.length === 1 ? 'pay period' : 'pay periods'} ${missed.map(p => p.label).join(', ')}.`);
+  if (!late.length) notes.push('No late starts in these pay periods.');
+  else notes.push(`${late.length} late start${late.length === 1 ? '' : 's'}, ${mrDur(lateMin)} in all` + (moreLate === 0 && late.length >= 3 ? ' — the most of any staff in this report.' : `; ${moreLate} staff had more.`));
+  if (a.ot > 0.005) notes.push(`Overtime ${mrH(a.ot)} hours, ${mrPct(a.ot, rep.totals.ot)} of all overtime in this report.`);
+  else notes.push('No overtime.');
+  if (a.gap > 0.005) notes.push(`${mrH(a.gap)} hours worked above 40 in a workweek were not paid as overtime under the current rule.`);
+  if (long16.length) { const top = long16.slice().sort((x, y) => y.hours - x.hours)[0]; notes.push(`${long16.length} shift${long16.length === 1 ? '' : 's'} of 16 hours or more; the longest ${mrH(top.hours)} hours on ${formatDateDisplay(top.date)}.`); }
+  if (runs.length) notes.push(`Worked ${runs[0].len} days in a row, ${formatDateDisplay(runs[0].start)} – ${formatDateDisplay(runs[0].end)}` + (runs.length > 1 ? ` (${runs.length} runs of 7 or more days).` : '.'));
+  if (high.length) { const h = high.slice().sort((x, y) => y.hours - x.hours)[0]; notes.push(`${high.length} workweek${high.length === 1 ? '' : 's'} of 60 hours or more; the highest ${mrH(h.hours)} hours (week of ${formatDateDisplay(h.start)}).`); }
+  if (a.awayHours > 0.005) notes.push(`${mrH(a.awayHours)} hours worked away from the home location (${placeList.filter(p => p.name !== (a.staff.loc || '')).map(p => p.name).join(', ')}).`);
+  if (cov) notes.push(`Stayed on to cover a late start ${cov.times} time${cov.times === 1 ? '' : 's'} (${mrDur(cov.minutes)}).`);
+  return { late, lateMin, rows, long16, runs, weeks, high, placeList, cov, avg, perPeriod, notes, moreLate };
+}
+function mrPersonHtml(rep, a, opts, meta) {
+  const D = mrPersonDetail(rep, a), st = a.staff, nm = mrName(st);
+  const sub = `Staff report · ${nm}`;
+  const tile = (label, value, note) => `<div class="sr-tile"><div class="sr-tile-l">${esc(label)}</div><div class="sr-tile-v">${esc(value)}</div><div class="sr-tile-s">${esc(note)}</div></div>`;
+  const avgTxt = (v, f) => `staff avg ${f(v)}`;
+  const charts = opts.charts === false ? '' : mrCharts(
+    mrChartV('Hours by pay period', D.perPeriod.map(p => ({ label: p.short, value: p.total, text: mrH(p.total) }))),
+    mrChartV('Overtime by pay period', D.perPeriod.map(p => ({ label: p.short, value: p.ot, text: mrH(p.ot) }))),
+    rep.late ? mrChartV('Late starts by pay period', D.perPeriod.map(p => ({ label: p.short, value: p.late, text: String(p.late) }))) : '');
+  let h = `<section class="sr-sheet mr-sheet">${mrHead(rep, meta, sub)}
+    <div class="sr-h" style="margin-top:12px">${esc(nm)}</div>
+    <p class="mr-p"><b>${esc(st.title || '—')}</b> · home location <b>${esc(st.loc || '—')}</b> · ${esc(st.type || '')}${st.status && st.status !== 'Active' ? ` · <span class="sr-flag">${esc(st.status)}</span>` : ''} · ${a.shifts} shift${a.shifts === 1 ? '' : 's'} in ${D.perPeriod.filter(p => p.worked).length} of ${rep.periods.length} pay period${rep.periods.length === 1 ? '' : 's'}</p>
+    <div class="sr-tiles">
+      ${tile('Total hours', mrH(a.total), `${mrH(a.avgWeek)}/week · ${avgTxt(D.avg.total, mrH)}`)}
+      ${tile('Overtime', mrH(a.ot), `${mrPct(a.ot, rep.totals.ot)} of all · ${avgTxt(D.avg.ot, mrH)}`)}
+      ${rep.late ? tile('Late starts', String(D.late.length), `${mrDur(D.lateMin)} · ${avgTxt(D.avg.late, v => v.toFixed(1))}`) : ''}
+      ${tile('Shifts of 16+ hours', String(D.long16.length), avgTxt(D.avg.long16, v => v.toFixed(1)))}
+      ${tile('Most days in a row', D.runs.length ? String(D.runs[0].len) : 'Under 7', D.runs.length ? `${srShortDate(D.runs[0].start)} – ${srShortDate(D.runs[0].end)}` : 'no run of 7 or more days')}
+      ${a.payType !== 'salary' ? tile('Above 40, not paid OT', mrH(a.gap), `of ${mrH(a.over40)} h above 40/week`) : ''}
+    </div>
+    <div class="sr-h" style="margin-top:12px">Points to note</div>
+    <ul class="mr-notes">${D.notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+    <div class="sr-h" style="margin-top:12px">By pay period</div>
+    <table class="sr-table"><thead><tr><th>Pay period</th><th class="sr-num">Hours</th><th class="sr-num">Overtime</th>${rep.late ? '<th class="sr-num">Late starts</th>' : ''}<th class="sr-num">16+ hour shifts</th></tr></thead><tbody>
+    ${D.perPeriod.map(p => `<tr><td class="sr-nw">${esc(p.label)}</td><td class="sr-num"><b>${p.worked ? mrH(p.total) : '<span class="sr-dim">No hours</span>'}</b></td><td class="sr-num">${mrH(p.ot)}</td>${rep.late ? `<td class="sr-num">${p.late}</td>` : ''}<td class="sr-num">${p.long16}</td></tr>`).join('')}
+    <tr class="sr-tot"><td>ALL</td><td class="sr-num">${mrH(a.total)}</td><td class="sr-num">${mrH(a.ot)}</td>${rep.late ? `<td class="sr-num">${D.late.length}</td>` : ''}<td class="sr-num">${D.long16.length}</td></tr>
+    </tbody></table>
+    ${charts}`;
+  if (rep.late) h += `
+    <div class="sr-h" style="margin-top:12px">Late starts (15+ minutes after 6 AM, 2 PM or 10 PM)</div>
+    ${D.late.length ? `<table class="sr-table"><thead><tr><th>Date</th><th>House</th><th>Shift</th><th class="sr-num">Should start</th><th class="sr-num">Clocked in</th><th class="sr-num">Late by</th><th>Who covered</th></tr></thead><tbody>
+    ${D.late.map(x => `<tr data-first="${esc(`<b>${esc(x.day)}</b> ${esc(formatDateDisplay(x.date))}`)}"><td class="sr-nw"><b>${esc(x.day)}</b> ${esc(formatDateDisplay(x.date))}</td><td class="sr-nw">${esc(x.house)}</td><td class="sr-nw">${esc(x.type || '—')}</td><td class="sr-num">${esc(mrClock(x.sched))}${x.dayBefore ? ' <span class="sr-dim">(day before)</span>' : ''}</td><td class="sr-num">${esc(srTime(x.start))}</td><td class="sr-num"><b>${esc(mrDur(x.minutes))}</b></td><td>${mrCoverText(x)}</td></tr>`).join('')}
+    <tr class="sr-tot"><td colspan="5">ALL (${D.late.length})</td><td class="sr-num">${esc(mrDur(D.lateMin))}</td><td></td></tr>
+    </tbody></table>` : '<div class="mr-note">No late starts in these pay periods.</div>'}`;
+  h += `
+    <div class="sr-h" style="margin-top:12px">Shifts of 16 hours or more</div>
+    ${D.long16.length ? `<table class="sr-table"><thead><tr><th>Date</th><th>Location</th><th class="sr-num">Start – end</th><th class="sr-num">Hours</th></tr></thead><tbody>
+    ${D.long16.map(x => `<tr><td class="sr-nw"><b>${esc(x.day || srDayName(x.date))}</b> ${esc(formatDateDisplay(x.date))}</td><td class="sr-nw">${esc(x.location || '—')}</td><td class="sr-num">${esc(srTime(x.start))} – ${esc(srTime(x.end))}</td><td class="sr-num"><b>${mrH(x.hours)}</b></td></tr>`).join('')}
+    </tbody></table>` : '<div class="mr-note">No shifts of 16 hours or more.</div>'}
+    <div class="sr-h" style="margin-top:12px">Workweeks (Sunday – Saturday)</div>
+    <table class="sr-table"><thead><tr><th>Week</th><th class="sr-num">Days worked</th><th class="sr-num">Hours</th><th class="sr-num">Above 40</th><th class="sr-num">Overtime paid that week</th></tr></thead><tbody>
+    ${D.weeks.map(w => `<tr><td class="sr-nw">${esc(formatDateDisplay(w.start))} – ${esc(formatDateDisplay(w.end))}</td><td class="sr-num">${w.days}</td><td class="sr-num">${w.hours >= 60 ? `<b class="mr-bad">${mrH(w.hours)}</b>` : `<b>${mrH(w.hours)}</b>`}</td><td class="sr-num">${mrH(w.over40)}</td><td class="sr-num">${mrH(w.ot)}</td></tr>`).join('')}
+    </tbody></table>
+    <div class="sr-key">Overtime is paid by ASO's current rule (${PAY_CONFIG.otThreshold} hours per pay period${otByLocationOn() ? ', home location first' : ''}), so it does not have to match the hours above 40 in the same week. Red = 60 hours or more.${D.runs.length ? ` Runs of 7 or more days in a row: ${D.runs.map(r => `${r.len} days (${formatDateDisplay(r.start)} – ${formatDateDisplay(r.end)})`).join('; ')}.` : ''}</div>
+    <div class="sr-h" style="margin-top:12px">Where the hours were worked</div>
+    <table class="sr-table"><thead><tr><th>Location</th><th class="sr-num">Shifts</th><th class="sr-num">Hours</th><th class="sr-num">Share</th></tr></thead><tbody>
+    ${D.placeList.map(p => `<tr><td class="sr-nw"><b>${esc(p.name)}</b>${p.name === st.loc ? ' <span class="sr-dim">(home)</span>' : ''}</td><td class="sr-num">${p.shifts}</td><td class="sr-num">${mrH(p.hours)}</td><td class="sr-num">${mrPct(p.hours, a.total)}</td></tr>`).join('')}
+    </tbody></table>
+    ${D.cov ? `<div class="sr-h" style="margin-top:12px">Stayed on to cover late starts</div>
+    <p class="mr-p">${D.cov.times} time${D.cov.times === 1 ? '' : 's'}, ${esc(mrDur(D.cov.minutes))} in all, at ${esc(D.cov.houses.join(', '))}, for ${esc(D.cov.forWhom.join(', '))}.</p>` : ''}
+    <div class="sr-key">For management only. Figures come from the time log sheets for the pay periods above, using the same rules as the rest of the Management Report.</div>
+    ${mrFoot(meta, 'staff report')}</section>`;
+  return h;
+}
+function mrStaffReportHtml(rep, persons, opts, meta) {
+  return persons.map(a => mrPersonHtml(rep, a, opts, meta)).join('');
 }
 
 // ── v138: SWOT analysis ──
@@ -12261,13 +12414,15 @@ function mrBuildManagementReport(group, periods, allComputed, staffList, locatio
   P.forEach((p, pi) => p.reps.forEach(r => {
     const id = r.staff.id;
     if (!personMap[id]) personMap[id] = { staff: r.staff, payType: r.payType, per: P.map(() => null), total: 0, reg: 0, ot: 0, otPay: 0, shifts: 0, long16: 0,
-      awayHours: 0, homeHours: 0, over40: 0, gap: 0, gapPeriods: 0, allLoc: 0, e880: 0, weeksOn: 0, rejected: 0, places: new Set() };
+      awayHours: 0, homeHours: 0, over40: 0, gap: 0, gapPeriods: 0, allLoc: 0, e880: 0, weeksOn: 0, rejected: 0, places: new Set(), rows: [], weeks: [] };
     const a = personMap[id], T = r.totals, c = r._mr, counted = r.rows.filter(x => !x.rejected);
     a.per[pi] = { total: T.hours, ot: T.ot };
     a.total += T.hours; a.reg += T.reg; a.ot += T.ot; a.shifts += T.shifts; a.rejected += T.rejected;
     if (r.payType === 'hourly') a.otPay += T.otPay;
     a.weeksOn += (calendarDayDiff(p.start, p.end) + 1) / 7;
     a.long16 += counted.filter(x => x.hours >= 16).length;
+    counted.forEach(x => a.rows.push({ ...x, pi }));
+    r.weeks.filter(w => !w.partial).forEach(w => a.weeks.push({ start: w.start, end: w.end, hours: w.hours, ot: w.ot, days: w.days, over40: w.over40 }));
     counted.forEach(x => { a.places.add(x.location || '—'); if (x.home && x.location !== x.home) a.awayHours += x.hours; else a.homeHours += x.hours; });
     if (c.hourly) { a.over40 += c.over40; a.gap += c.gap; if (c.gap > 0.005) a.gapPeriods++; a.allLoc += c.allLoc; a.e880 += c.e880; }
   }));
@@ -12347,7 +12502,7 @@ function mrBuildManagementReport(group, periods, allComputed, staffList, locatio
   const offBreak = [];
   if (typeof officeBreakMinutes === 'function' && officeBreakMinutes() > 0) P.forEach(p => p.reps.forEach(r => r.rows.forEach(x => {
     if (x.rejected || x.mealMin !== null || x.source === 'adp' || !isOfficeLocation(x.location) || isWeekendDate(x.date)) return;
-    if (shiftBreakMin(x.location, x.date, x.hours) > 0) offBreak.push({ name: mrName(r.staff), date: x.date, hours: x.hours });
+    if (shiftBreakMin(x.location, x.date, x.hours, r.staff.id) > 0) offBreak.push({ name: mrName(r.staff), date: x.date, hours: x.hours });
   })));
   if (offBreak.length) {
     const names = [...new Set(offBreak.map(o => o.name))];
@@ -12459,12 +12614,22 @@ function mrGenerate() {
     generatedAt: new Date().toLocaleString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit' }),
     rangeText: `${formatDateDisplay(rep.from)} – ${formatDateDisplay(rep.to)}`
   };
-  _mrLast = { rep, opts, meta };
+  // v140 — the staff report: one person, or each person.
+  const view = (document.getElementById('mr-view') || {}).value || 'team';
+  const psel = document.getElementById('mr-person');
+  if (psel) {
+    const keep = psel.value;
+    psel.innerHTML = rep.persons.map(a => `<option value="${esc(a.staff.id)}">${esc(mrName(a.staff))}</option>`).join('');
+    if (keep && rep.persons.some(a => a.staff.id === keep)) psel.value = keep;
+    const wrap = document.getElementById('mr-person-wrap'); if (wrap) wrap.style.display = view === 'one' ? '' : 'none';
+  }
+  const chosen = view === 'one' ? rep.persons.filter(a => psel && a.staff.id === psel.value) : view === 'all' ? rep.persons : null;
+  _mrLast = { rep, opts, meta, view, chosen };
   if (!rep.persons.length) {
     out.innerHTML = `<div class="sr-empty">No hours recorded for ${esc(rep.groupInfo.people)} from ${esc(meta.rangeText)}.<br><span style="font-size:12px">Pick a different last pay period or more pay periods.</span></div>`;
     return;
   }
-  out.innerHTML = mrReportHtml(rep, opts, meta);
+  out.innerHTML = chosen ? mrStaffReportHtml(rep, chosen, opts, meta) : mrReportHtml(rep, opts, meta);
   mrPaginate(out);
 }
 
@@ -12586,14 +12751,15 @@ async function mrDownloadPDF() {
     for (let i = 0; i < pages.length; i++) {
       if (btn) btn.textContent = `Making PDF… ${i + 1} of ${pages.length}`;
       pages[i].classList.add('mr-capturing');
-      const c = await h2c(pages[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, scrollX: 0, scrollY: -window.scrollY });
+      const c = await h2c(pages[i], { scale: pages.length > 30 ? 1.5 : 2, backgroundColor: '#ffffff', useCORS: true, logging: false, scrollX: 0, scrollY: -window.scrollY });
       pages[i].classList.remove('mr-capturing');
       if (i) doc.addPage('letter', 'landscape');
-      doc.addImage(c.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 11, 8.5, undefined, 'FAST');
+      doc.addImage(c.toDataURL('image/jpeg', pages.length > 30 ? 0.8 : 0.85), 'JPEG', 0, 0, 11, 8.5, undefined, 'FAST');
     }
     const rep = _mrLast.rep;
     doc.setProperties({ title: `ASO Management Report — ${rep.groupInfo.label} — ${formatDateDisplay(rep.from)} to ${formatDateDisplay(rep.to)}`, author: 'American Safety Options, Inc.', creator: 'ASO Time System' });
-    doc.save(`ASO_Management_Report_${rep.groupInfo.short}_${rep.from}_to_${rep.to}.pdf`.replace(/[^a-z0-9_.\-]/gi, '_'));
+    const who = _mrLast.view === 'one' && _mrLast.chosen && _mrLast.chosen[0] ? `Staff_Report_${mrName(_mrLast.chosen[0].staff)}` : _mrLast.view === 'all' ? `Staff_Reports_${rep.groupInfo.short}` : `Management_Report_${rep.groupInfo.short}`;
+    doc.save(`ASO_${who}_${rep.from}_to_${rep.to}.pdf`.replace(/[^a-z0-9_.\-]/gi, '_'));
   } catch (e) {
     showToast('The PDF tool did not load — use Print and choose “Save as PDF” instead', 'danger');
   } finally {
@@ -12835,6 +13001,27 @@ function mrReportHtml(rep, opts, meta) {
 }
 
 // ── Print and CSV ──
+// v140 — the staff report as CSV: each person's totals, points to note, late starts and long shifts.
+function mrExportStaffCSV() {
+  const { rep, meta, chosen } = _mrLast;
+  const q = v => `"${csvSafe(v).replace(/"/g, '""')}"`;
+  const line = arr => arr.map(q).join(',') + '\n';
+  let csv = line([`American Safety Options, Inc. — Staff report — ${rep.groupInfo.label}`]) + line([`${meta.rangeText} · ${rep.periods.length} pay periods · generated ${meta.generatedAt} by ${meta.generatedBy} · for management only`]);
+  csv += line(['']) + line(['Staff ID', 'Name', 'Position', 'Home location', 'Hours', 'Regular', 'Overtime', 'Late starts', 'Minutes late', 'Shifts of 16+ hours', 'Most days in a row', 'Above 40 a week', 'Above 40 not paid as overtime']);
+  const det = chosen.map(a => ({ a, D: mrPersonDetail(rep, a) }));
+  det.forEach(({ a, D }) => { csv += line([a.staff.id, mrName(a.staff), a.staff.title || '', a.staff.loc || '', mrH(a.total), mrH(a.reg), mrH(a.ot), D.late.length, Math.round(D.lateMin), D.long16.length, D.runs.length ? D.runs[0].len : 0, mrH(a.over40), mrH(a.gap)]); });
+  csv += line(['']) + line(['Points to note', 'Name', 'Note']);
+  det.forEach(({ a, D }) => D.notes.forEach(t => { csv += line(['', mrName(a.staff), t]); }));
+  csv += line(['']) + line(['Late starts', 'Name', 'Date', 'House', 'Shift', 'Should start', 'Clocked in', 'Minutes late', 'Who covered']);
+  det.forEach(({ a, D }) => D.late.forEach(x => { csv += line(['', mrName(a.staff), formatDateDisplay(x.date), x.house, x.type, mrClock(x.sched), srTime(x.start), Math.round(x.minutes), mrCoverPlain(x)]); }));
+  csv += line(['']) + line(['Shifts of 16+ hours', 'Name', 'Date', 'Location', 'Start', 'End', 'Hours']);
+  det.forEach(({ a, D }) => D.long16.forEach(x => { csv += line(['', mrName(a.staff), formatDateDisplay(x.date), x.location || '', srTime(x.start), srTime(x.end), mrH(x.hours)]); }));
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob), el = document.createElement('a');
+  const who = _mrLast.view === 'one' && chosen[0] ? `Staff_Report_${mrName(chosen[0].staff)}` : `Staff_Reports_${rep.groupInfo.short}`;
+  el.href = url; el.download = `ASO_${who}_${rep.from}_to_${rep.to}.csv`.replace(/[^a-z0-9_.\-]/gi, '_');
+  document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function mrPrint() {
   if (!_mrLast || !_mrLast.rep.persons.length) { showToast('Nothing to print yet — pick pay periods that have hours', 'warn'); return; }
   window.print();
@@ -12847,6 +13034,7 @@ window.addEventListener('afterprint', () => document.body.classList.remove('mr-p
 
 function mrExportCSV() {
   if (!_mrLast || !_mrLast.rep.persons.length) { showToast('Nothing to export yet — pick pay periods that have hours', 'warn'); return; }
+  if (_mrLast.chosen) { mrExportStaffCSV(); return; }
   const { rep, opts, meta } = _mrLast, T = rep.totals, pay = opts.showPay;
   const q = v => `"${csvSafe(v).replace(/"/g, '""')}"`;
   const line = arr => arr.map(q).join(',') + '\n';
