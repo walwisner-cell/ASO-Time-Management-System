@@ -19,6 +19,8 @@ function extractFunctions(names) {
 }
 { const a = html.indexOf('const HOLIDAY_LIST = ['), b = html.indexOf('\n];', a) + 3; eval(html.slice(a, b).replace('const HOLIDAY_LIST', 'global.HOLIDAY_LIST')); }
 eval(extractFunctions(['holNthDow', 'holLastDow', 'holidayKeysOn', 'holidayName', 'srAddDays', 'srDayName', 'srLeaveLabel', 'srWeekLines']));
+let TODAY = '2026-12-05';
+global.todayLocalISO = () => TODAY;
 
 let passed = 0, failed = 0;
 function check(name, condition) {
@@ -52,12 +54,17 @@ const r = { from: '2026-11-22', to: '2026-12-05', leave: [{ status: 'approved', 
 const every = srWeekLines(r, w, true);
 const t = d => every.filter(l => l.date === d || (l.x && l.x.date === d));
 check('all 7 days are listed, plus one holiday line', every.length === 8);
-check('a day not worked says "Off day"', t('2026-11-24').length === 1 && t('2026-11-24')[0].text === 'Off day');
-check('Thanksgiving worked: a holiday line, then the shift', t('2026-11-26').length === 2 && t('2026-11-26')[0].kind === 'holiday' && t('2026-11-26')[0].text === 'Thanksgiving Day (holiday) — worked' && t('2026-11-26')[1].kind === 'shift');
-check('approved time off still says so', /^Time off/.test(t('2026-11-27')[0].text));
+check('a past day with no shift says "No hours recorded" (a fact, not a reason)', t('2026-11-24').length === 1 && t('2026-11-24')[0].text === 'No hours recorded');
+check('Thanksgiving worked: "Holiday — Thanksgiving Day · Worked", then the shift', t('2026-11-26').length === 2 && t('2026-11-26')[0].kind === 'holiday' && t('2026-11-26')[0].text === 'Holiday — Thanksgiving Day · Worked' && t('2026-11-26')[1].kind === 'shift');
+check('approved time off says "Approved time off — …"', /^Approved time off — /.test(t('2026-11-27')[0].text));
 const w2 = { start: '2026-11-22', end: '2026-11-28', rows: [row('2026-11-23', 8)] };
 const off = srWeekLines(r, w2, true).find(l => l.date === '2026-11-26');
-check('Thanksgiving not worked: "Off day — Thanksgiving Day (holiday)"', off.kind === 'holiday' && off.text === 'Off day — Thanksgiving Day (holiday)');
+check('Thanksgiving not worked: "Holiday — Thanksgiving Day · No hours recorded"', off.kind === 'holiday' && off.text === 'Holiday — Thanksgiving Day · No hours recorded');
+TODAY = '2026-11-25';
+check('today and later dates say "Not yet worked", not "No hours recorded"', (l => l.find(x => x.date === '2026-11-25').text === 'Not yet worked' && l.find(x => x.date === '2026-11-27').text.startsWith('Approved time off') && l.find(x => x.date === '2026-11-28').text === 'Not yet worked' && l.find(x => x.date === '2026-11-24').text === 'No hours recorded')(srWeekLines(r, w2, true)));
+check('a holiday still ahead says "Holiday — Thanksgiving Day · Not yet worked"', srWeekLines(r, w2, true).find(x => x.date === '2026-11-26').text === 'Holiday — Thanksgiving Day · Not yet worked');
+TODAY = '2026-12-05';
+check('the words "Off day", "Absent" and "Day off" are not used on the timesheet', !/'Off day'|Absent|'Day off'/.test(html.slice(html.indexOf('function srWeekLines'), html.indexOf('function srWeekLines') + 2500)));
 const short = srWeekLines(r, w, false);
 check('without "List every day": the shifts, and the worked holiday still marked', short.length === 3 && short.filter(l => l.kind === 'holiday').length === 1);
 const stray = { start: '2026-11-22', end: '2026-11-28', rows: [row('2026-11-21', 8)] };

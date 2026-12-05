@@ -2400,7 +2400,7 @@
             <label><input type="checkbox" id="sr-opt-empsign" onchange="srGenerate()"> Employee signature line</label>
             <label><input type="checkbox" id="sr-opt-notes" checked onchange="srGenerate()"> Items to review</label>
             <label title="Time off (PTO) is not in use yet. Tick this once time off requests are being used."><input type="checkbox" id="sr-opt-leave" onchange="srGenerate()"> Time off (PTO)</label>
-            <label><input type="checkbox" id="sr-opt-days" checked onchange="srGenerate()"> List every day (show off days and holidays)</label>
+            <label><input type="checkbox" id="sr-opt-days" checked onchange="srGenerate()"> List every day (show days with no hours and holidays)</label>
             <label id="sr-opt-cover-wrap"><input type="checkbox" id="sr-opt-cover" onchange="srGenerate()"> Add a summary page for all staff</label>
             <label><input type="checkbox" id="sr-opt-cross" checked onchange="srGenerate()"> List staff who worked at other houses (for Payroll)</label>
             <label id="sr-opt-houseonly-wrap" style="display:none"><input type="checkbox" id="sr-opt-houseonly" onchange="srGenerate()"> <span id="sr-opt-houseonly-label">Only this house’s hours</span></label>
@@ -13472,9 +13472,11 @@ function holidayName(iso) {
 // One list of "lines" per week, shared by the screen, the printout and the
 // PDF: either a shift, or (when "List every day" is on) a day with nothing
 // worked, shown as Off or as approved time off.
-// v144 — a holiday gets its own line, worked or not: "Thanksgiving Day (holiday)
-// — worked" above that day's shifts, or "Off day — Thanksgiving Day (holiday)".
-// Days not worked say "Off day" (or the approved time off).
+// v144/v145 — the wording states only what the records show, never a reason:
+// "No hours recorded" for a past day with no shift (the system has no schedule,
+// so it cannot say "day off" or "absent"); "Not yet worked" for today and later;
+// "Approved time off — …" for approved leave; a holiday gets its own line,
+// "Holiday — Thanksgiving Day · Worked" or "Holiday — Thanksgiving Day · No hours recorded".
 function srWeekLines(r, w, everyDay) {
   const lines = [], seen = new Set();
   let d = w.start < r.from ? r.from : w.start;
@@ -13482,12 +13484,12 @@ function srWeekLines(r, w, everyDay) {
   for (let guard = 0; d <= last && guard < 8; guard++, d = srAddDays(d, 1)) {
     const dayRows = w.rows.filter(x => x.date === d), hol = holidayName(d);
     if (dayRows.length) {
-      if (hol) lines.push({ kind: 'holiday', date: d, day: srDayName(d), text: `${hol} (holiday) — worked` });
+      if (hol) lines.push({ kind: 'holiday', date: d, day: srDayName(d), text: `Holiday — ${hol} · Worked` });
       dayRows.forEach(x => { seen.add(x); lines.push({ kind: 'shift', x }); });
     } else if (everyDay) {
       const lv = r.leave.find(l => l.status === 'approved' && l.startDate <= d && l.endDate >= d);
-      const base = lv ? 'Time off — ' + srLeaveLabel(lv.type) : 'Off day';
-      lines.push({ kind: hol ? 'holiday' : 'off', date: d, day: srDayName(d), text: hol ? `${base} — ${hol} (holiday)` : base });
+      const base = lv ? 'Approved time off — ' + srLeaveLabel(lv.type) : d >= todayLocalISO() ? 'Not yet worked' : 'No hours recorded';
+      lines.push({ kind: hol ? 'holiday' : 'off', date: d, day: srDayName(d), text: hol ? `Holiday — ${hol} · ${base}` : base });
     }
   }
   w.rows.forEach(x => { if (!seen.has(x)) lines.push({ kind: 'shift', x }); });   // nothing is ever dropped
