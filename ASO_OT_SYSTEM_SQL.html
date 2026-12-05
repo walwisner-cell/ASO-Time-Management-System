@@ -2499,7 +2499,7 @@
             </div>
           </div>
           <div class="form-grid" id="shift-form">
-            <div class="form-field"><label>Date</label><input type="date" id="sf-date"></div>
+            <div class="form-field"><label>Date</label><input type="date" id="sf-date" oninput="updateShiftPreview()"></div>
             <div class="form-field"><label>Staff</label><select id="sf-staff" onchange="onStaffSelect()"></select></div>
             <div class="form-field">
               <label>Location</label>
@@ -2532,6 +2532,7 @@
           </div>
           <div style="margin-top:14px;display:flex;gap:10px;align-items:center;">
             <button class="btn btn-primary" onclick="addShift()">+ Add Shift</button>
+            <label id="sf-break-wrap" style="display:none;align-items:center;gap:6px;font-size:13px;color:var(--text);cursor:pointer;padding:6px 10px;border:1px solid var(--border2);border-radius:8px"><input type="checkbox" id="sf-break" style="width:auto;height:auto;margin:0" onchange="breakTouched('sf')"> <span id="sf-break-text">Take the 30-minute Office break off</span></label>
             <span id="shift-calc-preview" style="font-family:var(--mono);font-size:12px;color:var(--text3);"></span>
           </div>
         </div>
@@ -3957,7 +3958,8 @@
         <select id="edit-sf-end-h" onchange="updateEditPreview()"></select>:<select id="edit-sf-end-m" onchange="updateEditPreview()"></select>
         <select id="edit-sf-end-p" onchange="updateEditPreview()"></select>
       </div></div>
-      <div class="form-field" style="display:flex;align-items:flex-end">
+      <div class="form-field" style="display:flex;align-items:flex-end;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:6px">
+        <label id="edit-sf-break-wrap" style="display:none;align-items:center;gap:6px;font-size:13px;color:var(--text);cursor:pointer;text-transform:none;letter-spacing:0;font-family:inherit"><input type="checkbox" id="edit-sf-break" style="width:auto;height:auto;margin:0" onchange="breakTouched('edit-sf')"> <span id="edit-sf-break-text">Take the 30-minute Office break off</span></label>
         <span id="edit-shift-preview" style="font-family:var(--mono);font-size:13px;color:var(--accent2);padding-bottom:10px"></span>
       </div>
     </div>
@@ -4791,7 +4793,7 @@ function officeBreakCandidates() {
   let from = '';
   try { from = getPeriodForDate(todayLocalISO()).key; } catch (e) { return []; }
   return (SHIFTS || []).filter(sh => {
-    if (!sh || sh.breakMin || sh.date < from || !isOfficeLocation(sh.location)) return false;
+    if (!sh || sh.breakMin || sh.breakChoice === 'none' || sh.date < from || !isOfficeLocation(sh.location)) return false;
     if (sh.source === 'adp' || sh.shiftStatus === 'rejected') return false;
     if (!sh.start || !sh.end || isPeriodLockedForDate(sh.date)) return false;
     if (typeof entryRowOk === 'function' && !entryRowOk(sh)) return false;
@@ -4841,9 +4843,43 @@ function applyOfficeBreakToOpenPeriod() {
 }
 
 // Paid hours for a manually entered shift, after any Office break.
-function paidShiftHours(location, date, start, end, staffId) {
+// v143 — the Office break tick box on Add Shift and Edit Shift. It shows for
+// Office shifts only. It is ticked by the rule (weekday, 5+ hours, and for
+// temporary staff their own setting) until someone clicks it; after that the
+// choice stays until the staff member, location or date changes.
+const _breakTouch = { sf: null, 'edit-sf': null };
+function breakKey(prefix) {
+  const v = id => { const el = document.getElementById(prefix + '-' + id); return el ? el.value : ''; };
+  return [v('staff'), v('location'), v('date')].join('|');
+}
+function breakTouched(prefix) {
+  _breakTouch[prefix] = breakKey(prefix);
+  if (prefix === 'sf') updateShiftPreview(); else updateEditPreview();
+}
+function breakBoxSync(prefix, loc, date, staffId, ruleSaysYes) {
+  const wrap = document.getElementById(prefix + '-break-wrap'), box = document.getElementById(prefix + '-break');
+  if (!wrap || !box) return undefined;
+  const mins = officeBreakMinutes();
+  const show = !!mins && isOfficeLocation(loc);
+  wrap.style.display = show ? 'inline-flex' : 'none';
+  if (!show) return undefined;
+  const txt = document.getElementById(prefix + '-break-text');
+  if (txt) txt.textContent = `Take the ${mins}-minute Office break off`;
+  if (_breakTouch[prefix] !== breakKey(prefix)) { box.checked = !!ruleSaysYes; _breakTouch[prefix] = null; }
+  return box.checked;
+}
+function breakChoice(prefix) {
+  const wrap = document.getElementById(prefix + '-break-wrap'), box = document.getElementById(prefix + '-break');
+  if (!wrap || !box || wrap.style.display === 'none') return undefined;
+  return box.checked;
+}
+// v143 — `take` = the tick box on the shift form: true = take the Office break
+// off this shift, false = do not, undefined = follow the rule. Office only.
+function paidShiftHours(location, date, start, end, staffId, take) {
   const raw = calcHours(start, end);
-  const breakMin = shiftBreakMin(location, date, raw, staffId);
+  const mins = officeBreakMinutes();
+  const breakMin = (take === true && mins && isOfficeLocation(location) && raw > mins / 60) ? mins
+    : (take === false) ? 0 : shiftBreakMin(location, date, raw, staffId);
   return { raw, breakMin, hours: Math.round((raw - breakMin / 60) * 100) / 100 };
 }
 
@@ -7684,10 +7720,14 @@ function updateHoursPreview(startPrefix, endPrefix, previewId) {
     const locEl = document.getElementById(pre + 'location');
     const dateEl = document.getElementById(pre + 'date');
     const stEl = document.getElementById(pre + 'staff');
-    const r = paidShiftHours(locEl ? locEl.value : '', dateEl ? dateEl.value : '', start, end, stEl ? stEl.value : '');
+    const loc = locEl ? locEl.value : '', date = dateEl ? dateEl.value : '', sid = stEl ? stEl.value : '';
+    const rule = paidShiftHours(loc, date, start, end, sid);
+    const choice = breakBoxSync(pre.replace(/-$/, ''), loc, date, sid, rule.breakMin > 0);
+    const r = paidShiftHours(loc, date, start, end, sid, choice);
+    const differs = choice !== undefined && (r.breakMin > 0) !== (rule.breakMin > 0);
     document.getElementById(previewId).textContent = r.breakMin
-      ? `= ${numFmt(r.hours)} hrs (${numFmt(r.raw)} hrs − ${r.breakMin} min ${breakLabel(stEl ? stEl.value : '')})`
-      : `= ${numFmt(r.hours)} hrs`;
+      ? `= ${numFmt(r.hours)} hrs (${numFmt(r.raw)} hrs − ${r.breakMin} min ${breakLabel(sid)})${differs ? ' · your choice' : ''}`
+      : `= ${numFmt(r.hours)} hrs${differs ? ' (no Office break — your choice)' : ''}`;
   }
 }
 function updateShiftPreview() { updateHoursPreview('sf-start', 'sf-end', 'shift-calc-preview'); syncShiftTypeSelect('sf'); }
@@ -7892,9 +7932,12 @@ function addShift() {
     showToast(`🔒 ${lockRec.periodLabel} has been confirmed for payroll and is locked. Unlock it from the Payroll & Taxes page to make changes.`, 'danger');
     return;
   }
-  const paid = paidShiftHours(location, date, start, end, staff);   // v123 — Office weekday break (v141: temporary staff too)
+  const breakPick = breakChoice('sf');   // v143 — the tick box on the form
+  const paid = paidShiftHours(location, date, start, end, staff, breakPick);   // v123 — Office weekday break (v141: temporary staff too)
   const hours = paid.hours;
   const breakMin = paid.breakMin;
+  const breakRule = paidShiftHours(location, date, start, end, staff).breakMin;
+  const breakNote = breakMin !== breakRule ? (breakMin ? ' · Office break taken off by choice' : ' · no Office break, by choice') : '';
 
   // Validate date is within selected pay period
   const sel = document.getElementById('sf-pay-period');
@@ -7946,10 +7989,12 @@ function addShift() {
   // No violation — add directly
   const newShift = { id: genId(), date, staff, location, start, end, hours, source: 'manual', _new: true };
   if (breakMin) newShift.breakMin = breakMin;
+  if (!breakMin && breakRule) newShift.breakChoice = 'none';   // v143 — chosen: no break (so nothing asks to take it off later)
   SHIFTS.unshift(newShift);
+  _breakTouch.sf = null;
   const stName = STAFF.find(x=>x.id===staff);
   auditLog('ADD_SHIFT', `Shift added: ${stName ? stName.last+', '+stName.first : staff} @ ${location}`,
-    `Date: ${date} · ${start}–${end} · ${numFmt(hours)} hrs${breakMin ? ` (after ${breakMin} min ${breakLabel(staff)})` : ''}`);
+    `Date: ${date} · ${start}–${end} · ${numFmt(hours)} hrs${breakMin ? ` (after ${breakMin} min ${breakLabel(staff)})` : ''}${breakNote}`);
   dbSave();
   showToast(`Shift added — ${numFmt(hours)} hrs${breakMin ? ` (${breakMin} min ${breakLabel(staff)} taken off)` : ''}`);
   renderTimesheetTable();
@@ -8150,6 +8195,9 @@ function editShift(id) {
   modal.setAttribute('data-period-label', epLabel);
   // Show staff confirmation banner and location warning
   onEditStaffSelect(raw.location);
+  // v143 — the tick box starts from this shift's own break, as it was saved.
+  document.getElementById('edit-sf-break').checked = !!raw.breakMin;
+  _breakTouch['edit-sf'] = breakKey('edit-sf');
   updateEditPreview();
   document.getElementById('modal-edit-shift').classList.remove('hidden');
 }
@@ -8198,6 +8246,8 @@ function onEditStaffSelect(overrideLocation) {
 }
 
 function onEditLocationChange() { onLocationChangeCheck('edit-sf-'); }
+// v143 — refresh the hours preview (and the Office break tick box) when the staff, location or date changes.
+['onStaffSelect', 'onLocationChange', 'onEditStaffSelect', 'onEditLocationChange', 'onEditDateChange'].forEach(n => { const f = window[n]; if (typeof f !== 'function') return; window[n] = function () { const r = f.apply(this, arguments); try { (n.startsWith('onEdit') ? updateEditPreview : updateShiftPreview)(); } catch (e) {} return r; }; });
 
 function cancelEditShift() {
   _editShiftId = null;
@@ -8213,8 +8263,9 @@ function saveEditShift() {
   if (!date || !staff) { showToast('Date and staff are required', 'danger'); return; }
   if (!location) { showToast('Location is required', 'danger'); return; }
   if (!start || !end) { showToast('Select a valid start and end time', 'danger'); return; }
-  const paid = paidShiftHours(location, date, start, end, staff);   // v123 — Office weekday break (v141: temporary staff too)
+  const paid = paidShiftHours(location, date, start, end, staff, breakChoice('edit-sf'));   // v123 — Office weekday break (v141: temporary staff too; v143: tick box)
   const hours = paid.hours;
+  const editBreakRule = paidShiftHours(location, date, start, end, staff).breakMin;
 
   // ── Same-pay-period enforcement ──
   const modal = document.getElementById('modal-edit-shift');
@@ -8248,8 +8299,10 @@ function saveEditShift() {
   // Patch in place, mark as corrected
   SHIFTS[idx] = { ...SHIFTS[idx], date, staff, location, start, end, hours, _corrected: true };
   if (paid.breakMin) SHIFTS[idx].breakMin = paid.breakMin; else delete SHIFTS[idx].breakMin;
+  if (!paid.breakMin && editBreakRule) SHIFTS[idx].breakChoice = 'none'; else delete SHIFTS[idx].breakChoice;
+  const oldBreak = oldShift.breakMin || 0, newBreak = paid.breakMin || 0;
   auditLog('EDIT_SHIFT', `Shift edited: ${stN ? stN.last+', '+stN.first : staff}`,
-    `${oldMeta} → ${newMeta}`);
+    `${oldMeta} → ${newMeta}${oldBreak !== newBreak ? ` · Office break: ${oldBreak ? oldBreak + ' min' : 'none'} → ${newBreak ? newBreak + ' min' : 'none'}${(newBreak > 0) !== (editBreakRule > 0) ? ' (by choice)' : ''}` : ''}`);
 
   dbSave();
   _editShiftId = null;
@@ -11357,7 +11410,7 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
       // A rejected shift is listed (so nothing silently disappears) but counts for nothing.
       hours: rejected ? 0 : s.hours, enteredHours: s.hours,
       reg: s.regHrs, ot: s.otHrs, otCombined: s.otHrsCombined || 0, rate: s.locRate, regPay: s.regPay, otPay: s.otPay, pay: s.shiftPay,
-      source: s.source || 'manual', missingMeal,
+      source: s.source || 'manual', missingMeal, noBreakChoice: s.breakChoice === 'none',
       approvedEx: !rejected && !!s.approvedEx, corrected: !rejected && !!s._corrected, adpWas: s.adpCorrected ? s.adpCorrected.from : '', flags
     };
   });
@@ -12501,7 +12554,7 @@ function mrBuildManagementReport(group, periods, allComputed, staffList, locatio
   if (totals.rejected) issues.push({ what: 'Rejected shifts (listed on timesheets, not paid)', where: `${totals.rejected} shift${totals.rejected === 1 ? '' : 's'} in these dates`, todo: 'No action unless a rejection was a mistake. They are already left out of every total here.', fix: 'Information' });
   const offBreak = [];
   if (typeof officeBreakMinutes === 'function' && officeBreakMinutes() > 0) P.forEach(p => p.reps.forEach(r => r.rows.forEach(x => {
-    if (x.rejected || x.mealMin !== null || x.source === 'adp' || !isOfficeLocation(x.location) || isWeekendDate(x.date)) return;
+    if (x.rejected || x.mealMin !== null || x.noBreakChoice || x.source === 'adp' || !isOfficeLocation(x.location) || isWeekendDate(x.date)) return;
     if (shiftBreakMin(x.location, x.date, x.hours, r.staff.id) > 0) offBreak.push({ name: mrName(r.staff), date: x.date, hours: x.hours });
   })));
   if (offBreak.length) {

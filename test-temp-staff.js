@@ -53,6 +53,14 @@ check('the break is called the "Office break" for everyone', breakLabel('T1') ==
 global.PAY_CONFIG = { mealBreakThresholdHours: 5, officeBreakMin: 0 };
 check('break set to 0 in Pay Settings: no break for anyone', shiftBreakMin('Office', MON, 8, 'T1') === 0 && shiftBreakMin('Office', MON, 8, 'O1') === 0);
 
+console.log('\nThe tick box on the shift form (v143):\n');
+global.PAY_CONFIG = { mealBreakThresholdHours: 5, officeBreakMin: 30 };
+check('ticked by choice on a Saturday Office shift: 30 min off', paidShiftHours('Office', SAT, '09:00', '17:00', 'O1', true).breakMin === 30);
+check('unticked by choice on a weekday Office shift: no break, 8.00', (r => r.breakMin === 0 && r.hours === 8)(paidShiftHours('Office', MON, '09:00', '17:00', 'O1', false)));
+check('ticked at a house: no break (the Office only)', paidShiftHours('Usene House', MON, '06:00', '14:00', 'F1', true).breakMin === 0);
+check('no choice given: the rule decides (weekday Office 8 h = 30 min)', paidShiftHours('Office', MON, '09:00', '17:00', 'O1').breakMin === 30);
+check('ticked on a 20-minute shift: no break (shorter than the break)', paidShiftHours('Office', MON, '09:00', '09:20', 'O1', true).breakMin === 0);
+check('both forms have the tick box', html.includes('id="sf-break"') && html.includes('id="edit-sf-break"'));
 console.log('\nTemporary staff — the report group:\n');
 check('a temp at a house is in the Temporary staff group, not DSP', mrGroupOf(STAFF[0]) === 'temp');
 check('a temp at the Office is in the Temporary staff group, not Office', mrGroupOf(STAFF[1]) === 'temp');
