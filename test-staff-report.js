@@ -32,13 +32,14 @@ function extractShiftTypeConsts() {
   return html.slice(a, b).replace('const SHIFT_TYPES', 'global.SHIFT_TYPES').replace('const SHIFT_OTHER', 'global.SHIFT_OTHER');
 }
 eval(extractShiftTypeConsts());
+{ const html = fs.readFileSync(path.join(__dirname, 'ASO_OT_SYSTEM_SQL.html'), 'utf8'); const a = html.indexOf('const HOLIDAY_LIST = ['), b = html.indexOf('\n];', a) + 3; eval(html.slice(a, b).replace('const HOLIDAY_LIST', 'global.HOLIDAY_LIST')); }
 
 eval(extractFunctions([
   'srLeaveOn',
   'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex', 'getPeriodForDate', 'fmtPeriod', 'getPeriodLabel',
   'calcClockHours', 'clockEntryMissingMealBreak', 'shiftMissingMealBreak', 'getLocRate', 'getLocOTMult', 'shiftPayRate',
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'srOtherHousesText', 'srHoursTile', 'srMainHouse', 'srRegOtTiles', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
-  'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srLeaveLabel', 'srWeekLines', 'srSourceLabel', 'srHouseCrossover', 'srBuildHouseDays'
+  'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srLeaveLabel', 'holNthDow', 'holLastDow', 'holidayKeysOn', 'holidayName', 'srWeekLines', 'srSourceLabel', 'srHouseCrossover', 'srBuildHouseDays'
 ]));
 
 let passed = 0, failed = 0;
@@ -168,7 +169,7 @@ check('shifts typed in by the office are labelled as coming from the time log sh
 const wl = srWeekLines(r, r.weeks[1], true);
 check('"List every day" gives all 7 days of week 2: 3 shifts and 4 days with nothing worked', wl.length === 7 && wl.filter(l => l.kind === 'shift').length === 3 && wl.filter(l => l.kind === 'off').length === 4);
 check('a day covered by approved time off says so; a pending request does not',
-  /Time off/.test(wl.find(l => l.date === '2026-10-07').text) && wl.find(l => l.date === '2026-10-09').text === 'Off');
+  /Time off/.test(wl.find(l => l.date === '2026-10-07').text) && wl.find(l => l.date === '2026-10-09').text === 'Off day');
 check('without "List every day" only real shifts are listed', srWeekLines(r, r.weeks[1], false).length === 3);
 const d1 = srBuildStaffReport(dj, '2026-09-29', '2026-09-29', computeShiftsWithOT());
 check('a single-date report holds just that day\u2019s shift (8 hrs at William House)', d1.rows.length === 1 && near(d1.totals.hours, 8) && d1.houses[0].name === 'William House' && d1.weeks.length === 1);

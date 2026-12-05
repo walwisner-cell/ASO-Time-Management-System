@@ -356,6 +356,9 @@ function createSchema() {
   // 1 = overtime counted at each house separately (the owner's rule: overtime
   // only after the threshold at one house); 0 = all houses combined.
   try { db.run(`ALTER TABLE pay_config ADD COLUMN ot_by_location INTEGER DEFAULT 1`); } catch (e) { /* already exists */ }
+  // v144: settings with no column of their own — the Office break minutes (lost on
+  // every reload before v144), the holidays shown on timesheets, and ASO's own days.
+  try { db.run(`ALTER TABLE pay_config ADD COLUMN extra_data TEXT DEFAULT '{}'`); } catch (e) { /* already exists */ }
   db.run(`CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'viewer',
@@ -550,7 +553,7 @@ function loadDB() {
     ? { anchorDate: pcRow.anchor_date, periodDays: pcRow.period_days, otThreshold: pcRow.ot_threshold,
         defaultDeductions: JSON.parse(pcRow.default_deductions || '[]'),
         mealBreakThresholdHours: pcRow.meal_break_threshold_hours || 5,
-        otByLocation: pcRow.ot_by_location !== 0 }
+        otByLocation: pcRow.ot_by_location !== 0, ...payConfigExtraFrom(pcRow.extra_data) }
     : DEFAULT_SEED.PAY_CONFIG;
 
   // Password hashes never leave the server — the client has no legitimate use for them.
@@ -626,14 +629,14 @@ function saveDB(data) {
           DATE_CORRECTION_LOG, DELETION_LOG, AUDIT_LOG, PAYROLL_RECORDS, LEAVE_REQUESTS } = data;
 
   // PAY_CONFIG
-  run(`INSERT INTO pay_config (id,anchor_date,period_days,ot_threshold,default_deductions,meal_break_threshold_hours,ot_by_location) VALUES (1,?,?,?,?,?,?)
+  run(`INSERT INTO pay_config (id,anchor_date,period_days,ot_threshold,default_deductions,meal_break_threshold_hours,ot_by_location,extra_data) VALUES (1,?,?,?,?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET anchor_date=excluded.anchor_date,
        period_days=excluded.period_days, ot_threshold=excluded.ot_threshold,
        default_deductions=excluded.default_deductions, meal_break_threshold_hours=excluded.meal_break_threshold_hours,
-       ot_by_location=excluded.ot_by_location`,
+       ot_by_location=excluded.ot_by_location, extra_data=excluded.extra_data`,
     [PAY_CONFIG.anchorDate, PAY_CONFIG.periodDays, PAY_CONFIG.otThreshold,
      JSON.stringify(PAY_CONFIG.defaultDeductions || []), PAY_CONFIG.mealBreakThresholdHours || 5,
-     PAY_CONFIG.otByLocation === false ? 0 : 1]);
+     PAY_CONFIG.otByLocation === false ? 0 : 1, payConfigExtraTo(PAY_CONFIG)]);
 
   // USERS — passwords are managed exclusively through /api/auth/login (self-migration)
   // and /api/users/:id/password. Bulk saves NEVER overwrite an existing user's password
@@ -831,7 +834,7 @@ function scopeDataForEntryUser(full, user) {
   return {
     PAY_CONFIG: { anchorDate: pc.anchorDate, periodDays: pc.periodDays, otThreshold: pc.otThreshold,
                   mealBreakThresholdHours: pc.mealBreakThresholdHours, otByLocation: pc.otByLocation,
-                  officeBreakMin: pc.officeBreakMin, defaultDeductions: [] },
+                  officeBreakMin: pc.officeBreakMin, holidays: pc.holidays, customHolidays: pc.customHolidays, defaultDeductions: [] },
     USERS: [],
     LOCATIONS: full.LOCATIONS.filter(l => locNames.has(l.name))
       .map(l => ({ id: l.id, name: l.name, rate: 0, mult: 1, notes: '', rateHistory: [], maxStaff: 0 })),
@@ -1065,6 +1068,39 @@ function staffExtraTo(s) {
   return JSON.stringify(out);
 }
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+// v144 — Pay Settings kept in pay_config.extra_data.
+const PAY_CONFIG_EXTRA_KEYS = ['officeBreakMin', 'holidays', 'customHolidays'];
+const HOLIDAY_KEYS = ['newyear', 'mlk', 'presidents', 'memorial', 'juneteenth', 'independence', 'labor', 'columbus', 'veterans', 'thanksgiving', 'christmas'];
+function payConfigExtraFrom(json) {
+  let x = {};
+  try { x = JSON.parse(json || '{}') || {}; } catch (e) { x = {}; }
+  const out = {};
+  PAY_CONFIG_EXTRA_KEYS.forEach(k => { if (x[k] !== undefined) out[k] = x[k]; });
+  return out;
+}
+function payConfigExtraTo(pc) {
+  const out = {};
+  PAY_CONFIG_EXTRA_KEYS.forEach(k => { if (pc && pc[k] !== undefined && pc[k] !== null && pc[k] !== '') out[k] = pc[k]; });
+  return JSON.stringify(out);
+}
+function validatePayConfigExtra(pc) {
+  if (!pc) return null;
+  if (pc.officeBreakMin !== undefined && pc.officeBreakMin !== null && pc.officeBreakMin !== '') {
+    const v = Number(pc.officeBreakMin);
+    if (!Number.isFinite(v) || v < 0 || v > 120) return 'The Office break must be from 0 to 120 minutes';
+  }
+  if (pc.holidays !== undefined && pc.holidays !== null) {
+    if (!Array.isArray(pc.holidays) || pc.holidays.some(k => !HOLIDAY_KEYS.includes(k))) return 'The holiday list has a holiday the system does not know';
+  }
+  if (pc.customHolidays !== undefined && pc.customHolidays !== null) {
+    if (!Array.isArray(pc.customHolidays) || pc.customHolidays.length > 200) return 'ASO\'s own holidays must be a list of up to 200 dates';
+    for (const h of pc.customHolidays) {
+      if (!h || !ISO_DATE.test(String(h.date || '')) || isNaN(Date.parse(h.date + 'T00:00:00Z')) || typeof h.name !== 'string' || !h.name.trim() || h.name.length > 60)
+        return 'Each of ASO\'s own holidays needs a real date and a name of up to 60 characters';
+    }
+  }
+  return null;
+}
 function validateStaffHistory(s, displayName) {
   if (s.locHistory !== undefined) {
     if (!Array.isArray(s.locHistory) || s.locHistory.length > 500) return `${displayName}'s location history is not a valid list`;
@@ -1191,6 +1227,9 @@ function authorizeSave(existing, incoming, user) {
   const userValidationError = validateUsers(incoming.USERS);
   if (userValidationError) return userValidationError;
 
+  const payExtraError = validatePayConfigExtra(incoming.PAY_CONFIG);
+  if (payExtraError) return payExtraError;
+
   // PAY_CONFIG bundles two genuinely different pages' settings into one
   // object — Pay Period Setup (anchor date, period length, OT threshold,
   // meal-break threshold) and Taxes & Benefits (default deductions). They're
@@ -1204,7 +1243,10 @@ function authorizeSave(existing, incoming, user) {
     || incomingPC.periodDays !== existingPC.periodDays
     || incomingPC.otThreshold !== existingPC.otThreshold
     || incomingPC.mealBreakThresholdHours !== existingPC.mealBreakThresholdHours
-    || (incomingPC.otByLocation !== false) !== (existingPC.otByLocation !== false);
+    || (incomingPC.otByLocation !== false) !== (existingPC.otByLocation !== false)
+    || String(incomingPC.officeBreakMin ?? '') !== String(existingPC.officeBreakMin ?? '')
+    || deepChanged(incomingPC.holidays || null, existingPC.holidays || null)
+    || deepChanged(incomingPC.customHolidays || null, existingPC.customHolidays || null);
   if (payPeriodFieldsChanged && !canPayConfig)
     return 'Pay period settings can only be changed by an admin account';
 

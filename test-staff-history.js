@@ -203,6 +203,16 @@ const wait = (k = 30) => new Promise((res, rej) => { const t = j => http.get(`ht
     check('unticking it saves and comes back as no', (await request('POST', '/api/db/save', tmp2, ck)).status === 200 && (await request('GET', '/api/db/load', null, ck)).body.STAFF.find(x => x.id === tmp.STAFF[0].id).tempBreak === false);
     const tmp3 = JSON.parse(JSON.stringify(tmp)); tmp3.STAFF[0].tempBreak = 'yes';
     check('a break setting that is not yes/no is refused', (await request('POST', '/api/db/save', tmp3, ck)).status === 403);
+    // v144 — Pay Settings that had no column: the Office break, the holidays and ASO's own days.
+    const pcs = JSON.parse(JSON.stringify(tmp2)); Object.assign(pcs.PAY_CONFIG, { officeBreakMin: 45, holidays: ['newyear', 'thanksgiving', 'christmas'], customHolidays: [{ date: '2026-12-24', name: 'Christmas Eve' }] });
+    check('Pay Settings with the Office break and holidays save', (await request('POST', '/api/db/save', pcs, ck)).status === 200);
+    const pcb = (await request('GET', '/api/db/load', null, ck)).body.PAY_CONFIG;
+    check('the Office break comes back after a reload (it went back to 30 before v144)', pcb.officeBreakMin === 45);
+    check('the holidays and ASO\'s own days come back', JSON.stringify(pcb.holidays) === '["newyear","thanksgiving","christmas"]' && JSON.stringify(pcb.customHolidays) === '[{"date":"2026-12-24","name":"Christmas Eve"}]');
+    const pbad = JSON.parse(JSON.stringify(pcs)); pbad.PAY_CONFIG.customHolidays = [{ date: '12/24/2026', name: 'Christmas Eve' }];
+    check('an own holiday without a real date is refused', (await request('POST', '/api/db/save', pbad, ck)).status === 403);
+    const pbad2 = JSON.parse(JSON.stringify(pcs)); pbad2.PAY_CONFIG.holidays = ['easter'];
+    check('a holiday the system does not know is refused', (await request('POST', '/api/db/save', pbad2, ck)).status === 403);
   } catch (e) { failed++; console.log('  ✗ server part failed: ' + e.message); }
   server.kill();
   console.log(`\n${passed} passed, ${failed} failed`);

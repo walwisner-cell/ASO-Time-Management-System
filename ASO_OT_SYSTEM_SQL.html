@@ -1561,6 +1561,9 @@
   .sr-sheet .mr-bad { color:#aa2d28; font-weight:700; }
   #mr-output { overflow-x:auto; padding-bottom:8px; }
   /* v138 — SWOT analysis */
+  .sr-hol td { background:#fff4d6 !important; color:#7a4b00 !important; font-weight:600; }
+  .sr-wk.sr-hol td { background:#fde9b8 !important; }
+  .hol-tag { display:inline-block; margin-top:3px; padding:1px 6px; border-radius:6px; font-size:10px; font-family:var(--body, inherit); background:rgba(198,138,30,0.18); color:#F0C165; border:1px solid rgba(198,138,30,0.4); }
   .mr-notes { margin:4px 0 0 18px; padding:0; font-size:11px; line-height:1.45; color:#16283c; }
   .mr-notes li { margin:0 0 3px; }
   .mr-swot { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:8px; }
@@ -2397,7 +2400,7 @@
             <label><input type="checkbox" id="sr-opt-empsign" onchange="srGenerate()"> Employee signature line</label>
             <label><input type="checkbox" id="sr-opt-notes" checked onchange="srGenerate()"> Items to review</label>
             <label title="Time off (PTO) is not in use yet. Tick this once time off requests are being used."><input type="checkbox" id="sr-opt-leave" onchange="srGenerate()"> Time off (PTO)</label>
-            <label><input type="checkbox" id="sr-opt-days" onchange="srGenerate()"> List every day (show days off)</label>
+            <label><input type="checkbox" id="sr-opt-days" checked onchange="srGenerate()"> List every day (show off days and holidays)</label>
             <label id="sr-opt-cover-wrap"><input type="checkbox" id="sr-opt-cover" onchange="srGenerate()"> Add a summary page for all staff</label>
             <label><input type="checkbox" id="sr-opt-cross" checked onchange="srGenerate()"> List staff who worked at other houses (for Payroll)</label>
             <label id="sr-opt-houseonly-wrap" style="display:none"><input type="checkbox" id="sr-opt-houseonly" onchange="srGenerate()"> <span id="sr-opt-houseonly-label">Only this house’s hours</span></label>
@@ -2854,6 +2857,15 @@
                   <label>Office Break, Weekdays (minutes)</label>
                   <input type="number" id="cfg-office-break" step="5" min="0" max="120" value="30">
                   <div style="font-size:11px;color:var(--text3);margin-top:4px">Unpaid break taken off every shift at the Office on Monday to Friday, when the shift is at least the meal break threshold above. No break on Saturday or Sunday. Set 0 to turn it off. It applies to shifts entered or edited after you save.</div>
+                </div>
+              </div>
+              <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+                <div style="font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--text2);margin-bottom:8px">🎉 Holidays shown on the timesheets</div>
+                <div id="cfg-holidays" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 14px;font-size:13px"></div>
+                <div class="form-field" style="margin-top:10px"><label>ASO's own holidays (one per line: MM/DD/YYYY Name)</label>
+                  <textarea id="cfg-hol-custom" rows="3" style="width:100%;font-family:var(--mono);font-size:12px" placeholder="12/24/2026 Christmas Eve"></textarea>
+                  <div id="cfg-hol-error" style="display:none;margin-top:4px;font-size:12px;color:var(--danger2)"></div>
+                  <div style="font-size:11px;color:var(--text3);margin-top:4px">Shown on the Timesheet Log and on every staff and house timesheet. A holiday is shown on the day itself. This marks the day only; it does not change pay.</div>
                 </div>
               </div>
               <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
@@ -5864,6 +5876,7 @@ function renderPayConfig() {
   document.getElementById('cfg-ot-by-location').value = otByLocationOn() ? '1' : '0';
   document.getElementById('cfg-meal-break-threshold').value = PAY_CONFIG.mealBreakThresholdHours || 5;
   document.getElementById('cfg-office-break').value = officeBreakMinutes();
+  renderHolidaySettings();
   updatePeriodPreview();
   renderPayConfigStatusBanner();
   populateCorrShiftDropdown();
@@ -5938,6 +5951,34 @@ function autoAdvancePeriod() {
   showToast(`✅ Period advanced — now active: ${cp.start} → ${cp.end}`);
 }
 
+// v144 — Pay Settings: which holidays the timesheets show, and ASO's own days.
+function renderHolidaySettings() {
+  const box = document.getElementById('cfg-holidays'); if (!box) return;
+  const on = holidayKeysOn(), y = Number(todayLocalISO().slice(0, 4));
+  box.innerHTML = HOLIDAY_LIST.map(h => `<label style="display:flex;gap:6px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;font-family:inherit;color:var(--text)"><input type="checkbox" id="cfg-hol-${h.key}" style="width:auto;height:auto;margin:0"${on.includes(h.key) ? ' checked' : ''}> ${esc(h.name)} <span style="color:var(--text3);font-size:11px">(${esc(formatDateDisplay(h.on(y)).slice(0, 5))})</span></label>`).join('');
+  const c = document.getElementById('cfg-hol-custom');
+  if (c) c.value = ((PAY_CONFIG && PAY_CONFIG.customHolidays) || []).map(x => `${formatDateDisplay(x.date)} ${x.name}`).join('\n');
+  const err = document.getElementById('cfg-hol-error'); if (err) { err.style.display = 'none'; err.textContent = ''; }
+}
+function readHolidaySettings() {
+  const keys = HOLIDAY_LIST.filter(h => { const el = document.getElementById('cfg-hol-' + h.key); return el ? el.checked : holidayKeysOn().includes(h.key); }).map(h => h.key);
+  const custom = [], seen = new Set();
+  const lines = ((document.getElementById('cfg-hol-custom') || {}).value || '').split('\n').map(s => s.trim()).filter(Boolean);
+  const err = document.getElementById('cfg-hol-error');
+  for (const ln of lines) {
+    const m = ln.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(.{1,60})$/);
+    const iso = m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : '';
+    if (!m || isNaN(Date.parse(iso + 'T00:00:00Z')) || new Date(iso + 'T00:00:00Z').toISOString().slice(0, 10) !== iso || seen.has(iso)) {
+      const msg = `Holiday line not understood: "${ln}". Write one per line as MM/DD/YYYY and a name, for example 12/24/2026 Christmas Eve.`;
+      if (err) { err.textContent = msg; err.style.display = 'block'; }
+      return { error: msg };
+    }
+    seen.add(iso); custom.push({ date: iso, name: m[4].trim() });
+  }
+  if (err) { err.style.display = 'none'; err.textContent = ''; }
+  custom.sort((a, b) => (a.date < b.date ? -1 : 1));
+  return { keys, custom };
+}
 function applyPayConfig() {
   const anchor = document.getElementById('cfg-anchor-date').value;
   const days = parseInt(document.getElementById('cfg-period-type').value);
@@ -5948,7 +5989,9 @@ function applyPayConfig() {
   const officeBreak = parseFloat(document.getElementById('cfg-office-break').value);
   if (!Number.isFinite(officeBreak) || officeBreak < 0 || officeBreak > 120) { showToast('Office break must be from 0 to 120 minutes. Use 30 for a half-hour break, or 0 to turn it off.', 'danger'); return; }
   const otByLocation = document.getElementById('cfg-ot-by-location').value !== '0';
-  PAY_CONFIG = { ...PAY_CONFIG, anchorDate: anchor, periodDays: days, otThreshold: ot, otByLocation, mealBreakThresholdHours: mealBreakThreshold, officeBreakMin: officeBreak };
+  const hol = readHolidaySettings();
+  if (hol.error) { showToast(hol.error, 'danger'); return; }
+  PAY_CONFIG = { ...PAY_CONFIG, anchorDate: anchor, periodDays: days, otThreshold: ot, otByLocation, mealBreakThresholdHours: mealBreakThreshold, officeBreakMin: officeBreak, holidays: hol.keys, customHolidays: hol.custom };
   dbSave();
   updateTopbarPeriod();
   updatePeriodPreview();
@@ -7872,7 +7915,7 @@ function renderTimesheetTable() {
     const isRejected = s.shiftStatus === 'rejected';
     html += `<tr class="${s._new?'new-row':''}" style="${isRejected?'opacity:0.55':(hasOT?'background:rgba(194,74,70,0.04)':'')}">
       <td class="mono" style="color:var(--text3)">${i+1}</td>
-      <td class="mono">${esc(formatDateDisplay(s.date))}</td>
+      <td class="mono">${esc(formatDateDisplay(s.date))}${holidayName(s.date) ? `<div class="hol-tag" title="Holiday">${esc(holidayName(s.date))}</div>` : ''}</td>
       <td style="color:var(--text);font-weight:500;${isRejected?'text-decoration:line-through':''}">${name}<div style="font-size:10px;color:var(--text3);font-weight:400">${esc(s.staff)}</div></td>
       <td style="color:var(--text2)">${esc(s.location)}</td>
       <td class="mono" style="white-space:nowrap">${esc(fmtTime(s.start))} \u2013 ${esc(fmtTime(s.end))}${shiftTypeBadge(tsTypes.get(s.id))}</td>
@@ -13388,22 +13431,66 @@ function srRateText(r) {
     : r.rates.length === 1 ? $fmt(r.rates[0]) + '/hr' : $fmt(r.rates[0]) + ' – ' + $fmt(r.rates[r.rates.length - 1]) + '/hr';
 }
 
+// v144 — Holidays shown on the timesheets. The major six are on unless changed
+// in Pay Settings; ASO can also add its own dates. A holiday is shown on the
+// day itself (no moving to a Friday or Monday), because the houses run every day.
+function holNthDow(y, m, dow, n) {   // n-th weekday `dow` (0 = Sunday) of month m (1–12)
+  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const day = 1 + ((dow - first + 7) % 7) + (n - 1) * 7;
+  return `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+function holLastDow(y, m, dow) {
+  const last = new Date(Date.UTC(y, m, 0)), d = last.getUTCDate() - ((last.getUTCDay() - dow + 7) % 7);
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+const HOLIDAY_LIST = [
+  { key: 'newyear',      name: "New Year's Day",             major: true, on: y => `${y}-01-01` },
+  { key: 'mlk',          name: 'Martin Luther King Jr. Day',              on: y => holNthDow(y, 1, 1, 3) },
+  { key: 'presidents',   name: "Presidents' Day",                         on: y => holNthDow(y, 2, 1, 3) },
+  { key: 'memorial',     name: 'Memorial Day',               major: true, on: y => holLastDow(y, 5, 1) },
+  { key: 'juneteenth',   name: 'Juneteenth',                              on: y => `${y}-06-19` },
+  { key: 'independence', name: 'Independence Day',           major: true, on: y => `${y}-07-04` },
+  { key: 'labor',        name: 'Labor Day',                  major: true, on: y => holNthDow(y, 9, 1, 1) },
+  { key: 'columbus',     name: 'Columbus Day',                            on: y => holNthDow(y, 10, 1, 2) },
+  { key: 'veterans',     name: 'Veterans Day',                            on: y => `${y}-11-11` },
+  { key: 'thanksgiving', name: 'Thanksgiving Day',           major: true, on: y => holNthDow(y, 11, 4, 4) },
+  { key: 'christmas',    name: 'Christmas Day',              major: true, on: y => `${y}-12-25` }
+];
+function holidayKeysOn() {
+  const k = PAY_CONFIG && PAY_CONFIG.holidays;
+  return Array.isArray(k) ? k : HOLIDAY_LIST.filter(h => h.major).map(h => h.key);
+}
+// The holiday name for a date ('' when none).
+function holidayName(iso) {
+  if (!iso || iso.length < 10) return '';
+  const y = Number(iso.slice(0, 4)), keys = holidayKeysOn();
+  const h = HOLIDAY_LIST.find(x => keys.includes(x.key) && x.on(y) === iso);
+  if (h) return h.name;
+  const c = ((PAY_CONFIG && PAY_CONFIG.customHolidays) || []).find(x => x && x.date === iso);
+  return c ? String(c.name) : '';
+}
 // One list of "lines" per week, shared by the screen, the printout and the
 // PDF: either a shift, or (when "List every day" is on) a day with nothing
 // worked, shown as Off or as approved time off.
+// v144 — a holiday gets its own line, worked or not: "Thanksgiving Day (holiday)
+// — worked" above that day's shifts, or "Off day — Thanksgiving Day (holiday)".
+// Days not worked say "Off day" (or the approved time off).
 function srWeekLines(r, w, everyDay) {
-  if (!everyDay) return w.rows.map(x => ({ kind: 'shift', x }));
-  const lines = [];
+  const lines = [], seen = new Set();
   let d = w.start < r.from ? r.from : w.start;
   const last = w.end > r.to ? r.to : w.end;
   for (let guard = 0; d <= last && guard < 8; guard++, d = srAddDays(d, 1)) {
-    const dayRows = w.rows.filter(x => x.date === d);
-    if (dayRows.length) dayRows.forEach(x => lines.push({ kind: 'shift', x }));
-    else {
+    const dayRows = w.rows.filter(x => x.date === d), hol = holidayName(d);
+    if (dayRows.length) {
+      if (hol) lines.push({ kind: 'holiday', date: d, day: srDayName(d), text: `${hol} (holiday) — worked` });
+      dayRows.forEach(x => { seen.add(x); lines.push({ kind: 'shift', x }); });
+    } else if (everyDay) {
       const lv = r.leave.find(l => l.status === 'approved' && l.startDate <= d && l.endDate >= d);
-      lines.push({ kind: 'off', date: d, day: srDayName(d), text: lv ? 'Time off — ' + srLeaveLabel(lv.type) : 'Off' });
+      const base = lv ? 'Time off — ' + srLeaveLabel(lv.type) : 'Off day';
+      lines.push({ kind: hol ? 'holiday' : 'off', date: d, day: srDayName(d), text: hol ? `${base} — ${hol} (holiday)` : base });
     }
   }
+  w.rows.forEach(x => { if (!seen.has(x)) lines.push({ kind: 'shift', x }); });   // nothing is ever dropped
   return lines;
 }
 
@@ -13503,7 +13590,7 @@ function srHouseSheetHtml(h, opts, meta, n, total) {
   const T = h.totals, cols = opts.showPay ? 8 : 7;
   let body = '';
   srHouseDayList(h, meta, opts.everyDay).forEach(d => {
-    body += `<tr class="sr-wk"><td colspan="${cols}"><b>${d.day} ${esc(formatDateDisplay(d.date))}</b> · ${d.staff} staff · ${srHrs(d.hours)} hrs${opts.showPay && d.pay ? ' · ' + $fmt(d.pay) : ''}</td></tr>`;
+    body += `<tr class="sr-wk${holidayName(d.date) ? ' sr-hol' : ''}"><td colspan="${cols}"><b>${d.day} ${esc(formatDateDisplay(d.date))}</b>${holidayName(d.date) ? ` · <b>${esc(holidayName(d.date))} (holiday)</b>` : ''} · ${d.staff} staff · ${srHrs(d.hours)} hrs${opts.showPay && d.pay ? ' · ' + $fmt(d.pay) : ''}</td></tr>`;
     if (!d.lines.length) body += `<tr class="sr-off"><td colspan="${cols}" style="font-style:italic">No one recorded at this house</td></tr>`;
     d.lines.forEach(l => {
       const x = l.x, pay = opts.showPay && l.payType === 'hourly';
@@ -13581,7 +13668,7 @@ function srSignSheetHtml(r, opts, meta, n, total) {
     const lines = srWeekLines(r, w, opts.everyDay);
     if (!lines.length) body += `<tr><td colspan="${cols}" class="sr-dim" style="font-style:italic">No time recorded this week</td></tr>`;
     lines.forEach(ln => {
-      if (ln.kind === 'off') { body += `<tr class="sr-off"><td class="sr-nw"><b>${ln.day}</b> ${esc(formatDateDisplay(ln.date))}</td><td colspan="${cols - 1}">${esc(ln.text)}</td></tr>`; return; }
+      if (ln.kind !== 'shift') { body += `<tr class="sr-off${ln.kind === 'holiday' ? ' sr-hol' : ''}"><td class="sr-nw"><b>${ln.day}</b> ${esc(formatDateDisplay(ln.date))}</td><td colspan="${cols - 1}">${esc(ln.text)}</td></tr>`; return; }
       const x = ln.x;
       body += `<tr class="${x.rejected ? 'sr-rej' : ''}">
         <td class="sr-nw"><b>${x.day}</b> ${esc(formatDateDisplay(x.date))}</td>
@@ -13638,7 +13725,7 @@ function srFullSheetHtml(r, opts, meta, n, total) {
     const lines = srWeekLines(r, w, opts.everyDay);
     if (!lines.length) body += `<tr><td colspan="${cols}" class="sr-dim" style="font-style:italic">No shifts this week</td></tr>`;
     lines.forEach(ln => {
-      if (ln.kind === 'off') { body += `<tr class="sr-off"><td class="sr-nw"><b>${ln.day}</b> ${esc(formatDateDisplay(ln.date))}</td><td colspan="${cols - 1}">${esc(ln.text)}</td></tr>`; return; }
+      if (ln.kind !== 'shift') { body += `<tr class="sr-off${ln.kind === 'holiday' ? ' sr-hol' : ''}"><td class="sr-nw"><b>${ln.day}</b> ${esc(formatDateDisplay(ln.date))}</td><td colspan="${cols - 1}">${esc(ln.text)}</td></tr>`; return; }
       const x = ln.x;
       body += `<tr class="${x.rejected ? 'sr-rej' : ''}">
         <td class="sr-nw"><b>${x.day}</b> ${esc(formatDateDisplay(x.date))}</td>
@@ -14074,8 +14161,9 @@ function srDownloadPDF() {
       if (!lines.length) { ensure(RH, true); font('italic', FS, gray); doc.text(sign ? 'No time recorded this week' : 'No shifts this week', M + 3, y + BL); y += RH; }
       lines.forEach(ln => {
         ensure(RH, true);
-        if (ln.kind === 'off') {
-          font('normal', FS, gray);
+        if (ln.kind !== 'shift') {
+          if (ln.kind === 'holiday') { doc.setFillColor(255, 244, 214); doc.rect(M, y, UW, RH, 'F'); }
+          font(ln.kind === 'holiday' ? 'bold' : 'normal', FS, ln.kind === 'holiday' ? navy : gray);
           cell(cols[0], `${ln.day} ${formatDateDisplay(ln.date)}`, y + BL); doc.text(tx(ln.text), cols[2].x + 3, y + BL);
         } else {
           const x = ln.x;
@@ -15929,6 +16017,11 @@ function rbFilterStaffByHouse() {
 // such as "Staff removed" still show as a short toast.
 // ──────────────────────────────────────────────────────────
 const HELP_RULES = [
+  // v144 — ASO's own holidays in Pay Settings
+  { test: /holiday line not understood/i,
+    title: 'Write each holiday as a date and a name',
+    why: 'ASO\u2019s own holidays are read one per line: the date as MM/DD/YYYY, a space, then the name. The same date can only be listed once.',
+    fixes: ['Check the line named in the message, for example 12/24/2026 Christmas Eve.', 'Use a real date (no 02/30) and put each holiday on its own line.', 'Leave the box empty if ASO has no holidays of its own.'] },
   // v127 — the date a location or pay rate change takes effect
   { test: /change (cannot|must) take effect|already has a change taking effect|the date the new location or pay rate takes effect/i,
     title: 'Pick a different date for this change',
