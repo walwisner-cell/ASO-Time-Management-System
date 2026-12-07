@@ -102,11 +102,11 @@ const one = (st, from, to) => holidayPayFor(st, from || '2026-11-21', to || '202
 
 console.log('Who is paid holiday pay for Thanksgiving (Thu 11/26):\n');
 const b = one(before)[0];
-check('worked the day before (Wed): 8 hrs × $12 = $96, reason names Wed 11/25', b.status === 'paid' && b.hours === 8 && near(b.pay, 96) && b.side === 'before' && holidayPayReason(b) === 'Worked the day before (Wed 11/25)');
+check('off on the holiday, worked the day before (Wed): 8 hrs × $12 = $96, reason names Wed 11/25', b.status === 'paid' && b.hours === 8 && near(b.pay, 96) && b.side === 'before' && holidayPayReason(b) === 'Worked the day before (Wed 11/25)');
 const a = one(after)[0];
 check('worked the day after (Fri), Part-Time: paid, reason names Fri 11/27', a.status === 'paid' && near(a.pay, 96) && holidayPayReason(a) === 'Worked the day after (Fri 11/27)');
 const h = one(onDay)[0];
-check('worked ON the holiday: the one-time 8 hrs holiday pay ($96), reason "Worked on the holiday …"', h.status === 'paid' && h.side === 'on' && near(h.pay, 96) && holidayPayReason(h) === 'Worked on the holiday — hours worked paid at time and a half');
+check('worked ON the holiday (12 hrs): holiday pay is the hours worked, 12 hrs = $144, reason "Worked on the holiday …"', h.status === 'paid' && h.side === 'on' && near(h.hours, 12) && near(h.pay, 144) && holidayPayReason(h) === 'Worked on the holiday — hours worked paid at time and a half');
 { const hs = all.filter(s => s.staff === 'H' && s.date === '2026-11-26')[0];
   check('…but their 12-hour holiday shift is paid at time and a half: 12 × $12 × 1.5 = $216 ($72 extra)', near(hs.shiftPay, 216) && near(hs.holPrem, 72) && near(hs.holPremHrs, 12)); }
 check('a shift on an ordinary day has no time and a half', all.filter(s => s.staff === 'B' && s.date === '2026-11-25')[0].holPrem === 0 && near(all.filter(s => s.staff === 'B' && s.date === '2026-11-25')[0].shiftPay, 96));
@@ -199,13 +199,13 @@ TODAY = '2026-12-07';
 const rh = srBuildStaffReport(onDay, '2026-11-21', '2026-12-04', all);
 const rhl = srWeekLines(rh, rh.weeks[0], false).filter(l => l.date === '2026-11-26' || (l.x && l.x.date === '2026-11-26'));
 check('worked the holiday: a "Holiday pay — Thanksgiving Day · Worked on the holiday …" line (8 hrs), then the shift', rhl.length === 2 && rhl[0].hol && rhl[0].hol.side === 'on' && rhl[0].text === 'Holiday pay — Thanksgiving Day · Worked on the holiday — hours worked paid at time and a half' && rhl[1].kind === 'shift');
-check('…12 hrs at time and a half ($216) + 8 hrs holiday pay ($96): gross $312, hours worked 12, overtime 0', near(rh.totals.hours, 12) && near(rh.totals.holHours, 8) && near(rh.totals.holPrem, 72) && near(rh.totals.gross, 312) && near(rh.totals.ot, 0));
-check('…Gross pay reads "$144.00 reg + $72.00 holiday ½-time + $96.00 holiday + $0.00 OT"', srGrossSub(rh.totals) === '$144.00 reg + $72.00 holiday ½-time + $96.00 holiday + $0.00 OT');
+check('…12 hrs at time and a half ($216) + 12 hrs holiday pay ($144): gross $360, hours worked 12, overtime 0', near(rh.totals.hours, 12) && near(rh.totals.holHours, 12) && near(rh.totals.holPrem, 72) && near(rh.totals.gross, 360) && near(rh.totals.ot, 0));
+check('…Gross pay reads "$144.00 reg + $72.00 holiday ½-time + $144.00 holiday + $0.00 OT"', srGrossSub(rh.totals) === '$144.00 reg + $72.00 holiday ½-time + $144.00 holiday + $0.00 OT');
 { const extra = computeShiftsWithOT().concat([]); global.SHIFTS.push(sh('H', '2026-11-25', '06:00', '14:00'));
   const rb = srBuildStaffReport(onDay, '2026-11-21', '2026-12-04', computeShiftsWithOT());
   const lb = srWeekLines(rb, rb.weeks[0], false).filter(l => l.date === '2026-11-26' || (l.x && l.x.date === '2026-11-26'));
-  check('worked the day before AND the holiday: one holiday pay line (8 hrs), then the shift at time and a half', lb.length === 2 && lb[0].hol && lb[0].hol.status === 'paid' && lb[1].x.holPrem > 0 && near(rb.totals.holHours, 8));
-  check('…gross = $96 (Wed) + $216 (12-hour holiday shift × $18) + $96 holiday pay = $408', near(rb.totals.gross, 408));
+  check('worked the day before AND the holiday: one holiday pay line (the 12 hrs worked that day), then the shift at time and a half', lb.length === 2 && lb[0].hol && lb[0].hol.status === 'paid' && lb[1].x.holPrem > 0 && near(rb.totals.holHours, 12));
+  check('…gross = $96 (Wed) + $216 (12-hour holiday shift × $18) + $144 holiday pay = $456', near(rb.totals.gross, 456));
   global.SHIFTS.pop(); }
 const rs = srBuildStaffReport(salary, '2026-11-21', '2026-12-04', all);
 check('salary sheet: the holiday is listed (not qualified here), no holiday hours or pay', (rs.holidays || []).length === 1 && !rs.totals.holHours && !rs.totals.holPay);
@@ -232,7 +232,7 @@ const hb = rows.find(x => x.staffId === 'B' && x.isHoliday);
 check('payroll has a holiday pay row for the qualifying staff member: 8 hrs, $96', hb && near(hb.holHrs, 8) && near(hb.gross, 96) && hb.holNames === 'Thanksgiving Day' && hb.wk1OT === 0 && hb.wk2OT === 0);
 check('holiday pay rows for the holiday itself, the day before, day after, PRN and Temporary', ['H', 'B', 'A', 'P', 'T', 'O'].every(id => rows.some(x => x.isHoliday && x.staffId === id)));
 check('no holiday pay row for neither, salary, Inactive, rejected-only or new-hire staff', !rows.some(x => x.isHoliday && ['N', 'S', 'I', 'R', 'NH'].includes(x.staffId)));
-check('worked the holiday: $216 shift (extra $72 kept for the pay stub) + $96 holiday pay = $312 on payroll', (g => near(g.gross, 216) && near(g.holPrem, 72) && near(g.holPremHrs, 12))(rows.find(x => x.staffId === 'H' && !x.isHoliday)) && near(rows.filter(x => x.staffId === 'H').reduce((t, x) => t + x.gross, 0), 312));
+check('worked the holiday: $216 shift (extra $72 kept for the pay stub) + $144 holiday pay = $360 on payroll', (g => near(g.gross, 216) && near(g.holPrem, 72) && near(g.holPremHrs, 12))(rows.find(x => x.staffId === 'H' && !x.isHoliday)) && near(rows.filter(x => x.staffId === 'H').reduce((t, x) => t + x.gross, 0), 360));
 const gB = rows.filter(x => x.staffId === 'B').reduce((s, x) => s + x.gross, 0);
 check('the staff member\'s gross on payroll is $480 (same as the timesheet)', near(gB, 480));
 const html = fs.readFileSync(path.join(__dirname, 'ASO_OT_SYSTEM_SQL.html'), 'utf8');

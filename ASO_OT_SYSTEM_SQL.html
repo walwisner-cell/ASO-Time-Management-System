@@ -2875,7 +2875,7 @@
                     <div class="form-field" style="margin:0;max-width:170px"><label>Holiday pay hours</label><input type="number" id="cfg-holpay-hours" step="0.5" min="0.5" max="24" value="8"></div>
                     <div><div style="font-size:11px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--text3);margin-bottom:6px">Who gets holiday pay</div><div id="cfg-holpay-types" style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px"></div></div>
                   </div>
-                  <div style="font-size:11px;color:var(--text3);margin-top:8px">Holiday pay: one payment of these hours at the base rate, for staff who worked the holiday itself, the day before or the day after. Worked the holiday: those hours are also paid at time and a half (1.5 × the rate) and count toward overtime like any hours worked; an hour that is already overtime stays at the overtime rate. Approved time off does not count as worked. Holiday pay is paid time, not hours worked, so it does not count toward overtime. Salaried staff see the holiday on their timesheet; their pay stays their salary. External staff are not affected.</div>
+                  <div style="font-size:11px;color:var(--text3);margin-top:8px">Holiday pay is paid once per holiday at the base rate: for staff who worked the holiday itself, it is the hours they worked that day; for staff off on the holiday who worked the day before or the day after, it is these hours. Worked the holiday: those hours are also paid at time and a half (1.5 × the rate) and count toward overtime like any hours worked; an hour that is already overtime stays at the overtime rate. Approved time off does not count as worked. Holiday pay is paid time, not hours worked, so it does not count toward overtime. Salaried staff see the holiday on their timesheet; their pay stays their salary. External staff are not affected.</div>
                 </div>
               </div>
               <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
@@ -13543,9 +13543,10 @@ function holidayName(iso) {
 }
 // v146–v148 — Holiday pay.
 // On a holiday ticked in Pay Settings:
-//  • Holiday pay (v151): ONE payment per holiday of the holiday pay hours (8 by
-//    default) at the base rate, for an eligible staff member who worked the
-//    holiday itself, OR the calendar day before, OR the day after.
+//  • Holiday pay: ONE payment per holiday at the base rate, for an eligible
+//    staff member who worked the holiday itself, OR the calendar day before,
+//    OR the day after. (v152) Worked the holiday: the hours worked that day.
+//    Off on the holiday: the holiday pay hours from Pay Settings (8).
 //  • Worked the holiday: those hours are ALSO paid at time and a half (below)
 //    and count toward overtime like any hours worked.
 //    Approved time off does not count as worked. Holiday pay is paid time, not
@@ -13586,7 +13587,9 @@ function holidayPayFor(st, fromISO, toISO, allShifts, todayISO) {
   const today = todayISO || todayLocalISO();
   const type = String(st.type || '').trim();
   const eligible = cfg.types.includes(type) && st.status !== 'Inactive';
-  const worked = new Set((allShifts || []).filter(s => s.staff === st.id && s.shiftStatus !== 'rejected' && Number(s.hours) > 0).map(s => s.date));
+  const mineOk = (allShifts || []).filter(s => s.staff === st.id && s.shiftStatus !== 'rejected' && Number(s.hours) > 0);
+  const worked = new Set(mineOk.map(s => s.date));
+  const hoursOn = d => mineOk.filter(s => s.date === d).reduce((a, s) => a + Number(s.hours), 0);
   const out = [];
   for (let d = fromISO, guard = 0; d <= toISO && guard < 400; d = srAddDays(d, 1), guard++) {
     const name = holidayName(d);
@@ -13600,8 +13603,11 @@ function holidayPayFor(st, fromISO, toISO, allShifts, todayISO) {
       let rate = shiftPayRate(st, home, d);
       if (!(rate > 0)) { const s = (allShifts || []).find(x => x.staff === st.id && x.date === by && x.shiftStatus !== 'rejected'); rate = s ? Number(s.locRate) || 0 : 0; }
       if (salaried) rate = 0;
-      const pay = Math.round(cfg.hours * rate * 100) / 100;
-      out.push({ ...base, status: 'paid', hours: cfg.hours, rate, pay, by, salaried, side: by === d ? 'on' : by === before ? 'before' : 'after', workedOn });
+      // v152 — worked the holiday: the holiday pay hours are the hours worked
+      // that day; otherwise the holiday pay hours from Pay Settings (8).
+      const hrs = workedOn ? Math.round(hoursOn(d) * 100) / 100 : cfg.hours;
+      const pay = Math.round(hrs * rate * 100) / 100;
+      out.push({ ...base, status: 'paid', hours: hrs, rate, pay, by, salaried, side: by === d ? 'on' : by === before ? 'before' : 'after', workedOn });
     } else if (after >= today) out.push({ ...base, status: 'pending', after, workedOn });
     else out.push({ ...base, status: workedOn ? 'worked' : 'not_qualified', workedOn });
   }
