@@ -38,7 +38,7 @@ eval(extractFunctions([
   'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex', 'getPeriodForDate', 'fmtPeriod', 'getPeriodLabel',
   'calcClockHours', 'clockEntryMissingMealBreak', 'shiftMissingMealBreak', 'getLocRate', 'getLocOTMult', 'shiftPayRate',
   'otByLocationOn', 'otRuleText', 'staffHistoryValue', 'staffLocOn', 'staffRateOn', 'computeShiftsWithOT', 'formatDateDisplay', 'formatTimeDisplay', 'srOtherHousesText', 'srHoursTile', 'srMainHouse', 'srRegOtTiles', 'stMin', 'shiftTypeOf', 'shiftTypeMap', 'shiftTypeText',
-  'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srLeaveLabel', 'todayLocalISO', 'holNthDow', 'holLastDow', 'holidayKeysOn', 'holidayName', 'srWeekLines', 'srSourceLabel', 'srHouseCrossover', 'srBuildHouseDays', 'holidayPayConfig', 'holidayPayFor', 'holidayPayReason', 'holidayPremiumRate', 'srGrossSub', 'srOffRowHtml', 'srPaidHoursText', 'buildPayrollDetailRows', 'excludeInactiveUnapproved', '$fmt', 'esc'
+  'srAddDays', 'srDayName', 'srShortDate', 'srTime', 'srHrs', 'srWeekStart', 'srBuildStaffReport', 'srLeaveLabel', 'todayLocalISO', 'holNthDow', 'holLastDow', 'holidayKeysOn', 'holidayName', 'srWeekLines', 'srSourceLabel', 'srHouseCrossover', 'srBuildHouseDays', 'holidayPayConfig', 'holidayPayFor', 'holidayPayReason', 'holidayPremiumRate', 'srGrossSub', 'srHolLocRows', 'srOffRowHtml', 'srPaidHoursText', 'buildPayrollDetailRows', 'excludeInactiveUnapproved', '$fmt', 'esc'
 ]));
 
 // v146 — holiday pay code (used by srBuildStaffReport and buildPayrollDetailRows)
@@ -172,6 +172,19 @@ check('signature copy row fills its columns (7 with pay, 6 without)', span(srOff
 check('the totals line reads "32.00 hrs worked + 8.00 holiday = 40.00 paid hrs"', srPaidHoursText(r.totals) === '32.00 hrs worked + 8.00 holiday = 40.00 paid hrs');
 check('a note explains holiday pay is not hours worked and not overtime', r.notes.some(x => /Holiday pay: Thanksgiving Day \(11\/26\/2026\), 8\.00 hrs.*does not count toward overtime/.test(x.text)));
 check('year to date gross includes the holiday pay', near(r.ytd.gross, 480));
+console.log('\nHoliday hours in the totals (v149):\n');
+{ const ht = srHoursTile(r);
+  check('top box: "Total hours" 40.00, "32.00 worked + 8.00 holiday"', ht.label === 'Total hours' && ht.value === '40.00' && ht.sub === '32.00 worked + 8.00 holiday');
+  const rn0 = srBuildStaffReport(neither, '2026-11-21', '2026-12-04', all);
+  check('no holiday pay: the box stays "Total hours worked"', srHoursTile(rn0).label === 'Total hours worked');
+  const loc = srHolLocRows(r, true);
+  check('Hours by location: a "Holiday pay 11/26" row, 8.00 hrs, $12.00, $96.00', /Holiday pay <span[^>]*>11\/26<\/span>/.test(loc) && loc.includes('>8.00<') && loc.includes('$96.00') && loc.includes('$12.00'));
+  check('…and a Total row matching the timesheet: 40.00 hrs, 32.00 regular, $480.00', /<td>Total<\/td><td class="sr-num">4<\/td><td class="sr-num">40\.00<\/td><td class="sr-num">32\.00<\/td>/.test(loc) && loc.includes('$480.00'));
+  check('…no rows added when there is no holiday pay', srHolLocRows(rn0, true) === '');
+  const html2 = fs.readFileSync(path.join(__dirname, 'ASO_OT_SYSTEM_SQL.html'), 'utf8');
+  check('week and period totals add the holiday hours (screen, signature copy and PDF)', (html2.match(/srHrs\(w\.hours \+ \(w\.holHours \|\| 0\)\)/g) || []).length === 3 && (html2.match(/srHrs\(T\.hours \+ \(T\.holHours \|\| 0\)\)/g) || []).length === 3);
+  check('the holiday line above the total says "Included above:"', (html2.match(/Included above: holiday pay/g) || []).length === 3);
+}
 const rn = srBuildStaffReport(neither, '2026-11-21', '2026-12-04', all);
 const nl = srWeekLines(rn, rn.weeks[0], true).find(l => l.date === '2026-11-26');
 check('not qualified, every day listed: "Holiday — Thanksgiving Day · No hours recorded · No holiday pay — …"', nl.text === 'Holiday — Thanksgiving Day · No hours recorded · No holiday pay — did not work the day before or the day after' && rn.totals.holPay === 0);

@@ -11699,6 +11699,9 @@ function srHoursTile(r) {
   const A = r.allHouses || { hours: r.totals.hours, shifts: r.totals.shifts, days: r.totals.days, here: r.totals.hours, other: 0 };
   const count = `${A.shifts} shift${A.shifts !== 1 ? 's' : ''} · ${A.days} day${A.days !== 1 ? 's' : ''}`;
   const sub = r.onlyHouse && A.other > 0 ? `${srHrs(A.here)} here + ${srHrs(A.other)} other` : (r.houses.length > 1 ? count + ' · all houses' : count);
+  // v149 — with holiday pay, the box shows total paid hours: worked + holiday.
+  const hol = (r.totals && r.totals.holHours) || 0;
+  if (hol > 0) return { label: 'Total hours', value: srHrs(A.hours + hol), sub: `${srHrs(A.hours)} worked + ${srHrs(hol)} holiday` };
   return { label: 'Total hours worked', value: srHrs(A.hours), sub };
 }
 // The person's main house on a full sheet: the home house if they worked
@@ -13664,6 +13667,14 @@ function srOffRowHtml(ln, cols, layout, showPay) {
   if (layout === 'sign') return `<tr class="sr-hol">${date}<td class="sr-nw">Holiday</td><td colspan="3">${what}</td><td class="sr-num"><b>${srHrs(h.hours)}</b></td>${showPay ? `<td class="sr-num">${$fmt(h.pay)}</td>` : ''}</tr>`;
   return `<tr class="sr-hol">${date}<td class="sr-nw">Holiday</td><td colspan="4">${what}</td><td class="sr-num"><b>${srHrs(h.hours)}</b></td><td class="sr-num">—</td><td class="sr-num">—</td>${showPay ? `<td class="sr-num">${$fmt(h.pay)}</td>` : ''}<td class="sr-src">Holiday pay${showPay ? `<br><span style="font-weight:400">${srHrs(h.hours)} hrs × ${$fmt(h.rate)}</span>` : ''}</td></tr>`;
 }
+// v149 — under "Hours by location": one row per holiday paid, then a total
+// that matches the timesheet's total (hours worked + holiday pay hours).
+function srHolLocRows(r, showPay) {
+  const T = r.totals, paid = (r.holidays || []).filter(h => h.status === 'paid');
+  if (!paid.length) return '';
+  const rows = paid.map(h => `<tr class="sr-hol"><td class="sr-nw" title="${esc(h.name)}">Holiday pay <span style="font-weight:400">${esc(srShortDate(h.date))}</span></td><td class="sr-num">—</td><td class="sr-num">${srHrs(h.hours)}</td><td class="sr-num">—</td><td class="sr-num">—</td>${showPay ? `<td class="sr-num">${$fmt(h.rate)}</td><td class="sr-num">${$fmt(h.pay)}</td>` : ''}</tr>`).join('');
+  return rows + `<tr class="sr-tot"><td>Total</td><td class="sr-num">${T.shifts}</td><td class="sr-num">${srHrs(T.hours + T.holHours)}</td><td class="sr-num">${srHrs(T.reg)}</td><td class="sr-num">${srHrs(T.ot)}</td>${showPay ? `<td></td><td class="sr-num">${$fmt(T.gross)}</td>` : ''}</tr>`;
+}
 // v148 — the words under Gross pay: regular, holiday time and a half, holiday pay, overtime.
 function srGrossSub(T) {
   const prem = T.holPrem || 0;
@@ -13860,10 +13871,10 @@ function srSignSheetHtml(r, opts, meta, n, total) {
         ${showPay ? `<td class="sr-num">${x.rejected ? '' : $fmt(x.pay)}</td>` : ''}
       </tr>`;
     });
-    if (r.weeks.length > 1) body += `<tr class="sr-sub"><td colspan="5">Week ${wi + 1} total${w.holHours > 0 ? ` <span style="font-weight:400">+ ${srHrs(w.holHours)} holiday pay hrs</span>` : ''}</td><td class="sr-num">${srHrs(w.hours)}</td>${showPay ? `<td class="sr-num">${$fmt(w.pay)}</td>` : ''}</tr>`;
+    if (r.weeks.length > 1) body += `<tr class="sr-sub"><td colspan="5">Week ${wi + 1} total${w.holHours > 0 ? ` <span style="font-weight:400">+ ${srHrs(w.holHours)} holiday pay hrs</span>` : ''}</td><td class="sr-num">${srHrs(w.hours + (w.holHours || 0))}</td>${showPay ? `<td class="sr-num">${$fmt(w.pay)}</td>` : ''}</tr>`;
   });
-  if (T.holHours > 0) body += `<tr class="sr-sub sr-hol"><td colspan="5">Holiday pay (paid time, not hours worked — not counted toward overtime)</td><td class="sr-num">${srHrs(T.holHours)}</td>${showPay ? `<td class="sr-num">${$fmt(T.holPay)}</td>` : ''}</tr>`;
-  body += `<tr class="sr-tot"><td colspan="5">TOTAL HOURS · ${T.days} day${T.days !== 1 ? 's' : ''} worked · Regular ${srHrs(T.reg)} · Overtime ${srHrs(T.ot)}${T.holHours > 0 ? ' · ' + srPaidHoursText(T) : ''}</td><td class="sr-num">${srHrs(T.hours)}</td>${showPay ? `<td class="sr-num">${$fmt(T.gross)}</td>` : ''}</tr>`;
+  if (T.holHours > 0) body += `<tr class="sr-sub sr-hol"><td colspan="5">Included above: holiday pay (paid time, not hours worked — not counted toward overtime)</td><td class="sr-num">${srHrs(T.holHours)}</td>${showPay ? `<td class="sr-num">${$fmt(T.holPay)}</td>` : ''}</tr>`;
+  body += `<tr class="sr-tot"><td colspan="5">TOTAL HOURS · ${T.days} day${T.days !== 1 ? 's' : ''} worked · Regular ${srHrs(T.reg)} · Overtime ${srHrs(T.ot)}${T.holHours > 0 ? ' · ' + srPaidHoursText(T) : ''}</td><td class="sr-num">${srHrs(T.hours + (T.holHours || 0))}</td>${showPay ? `<td class="sr-num">${$fmt(T.gross)}</td>` : ''}</tr>`;
 
   return `<section class="sr-sheet sr-signcopy" id="sr-sheet-${esc(st.id)}">
     <div class="sr-head">
@@ -13924,18 +13935,18 @@ function srFullSheetHtml(r, opts, meta, n, total) {
     });
     body += `<tr class="sr-sub">
       <td colspan="6">Week ${wi + 1} total · ${w.days} day${w.days !== 1 ? 's' : ''} worked${w.holHours > 0 ? ` <span style="font-weight:400">+ ${srHrs(w.holHours)} holiday pay hrs</span>` : ''}</td>
-      <td class="sr-num">${srHrs(w.hours)}</td><td class="sr-num">${srHrs(w.reg)}</td><td class="sr-num">${srHrs(w.ot)}</td>
+      <td class="sr-num">${srHrs(w.hours + (w.holHours || 0))}</td><td class="sr-num">${srHrs(w.reg)}</td><td class="sr-num">${srHrs(w.ot)}</td>
       ${showPay ? `<td class="sr-num">${$fmt(w.pay)}</td>` : ''}<td></td>
     </tr>`;
   });
   if (T.holHours > 0) body += `<tr class="sr-sub sr-hol">
-    <td colspan="6">Holiday pay (paid time, not hours worked — not counted toward overtime)</td>
+    <td colspan="6">Included above: holiday pay (paid time, not hours worked — not counted toward overtime)</td>
     <td class="sr-num">${srHrs(T.holHours)}</td><td class="sr-num">—</td><td class="sr-num">—</td>
     ${showPay ? `<td class="sr-num">${$fmt(T.holPay)}</td>` : ''}<td></td>
   </tr>`;
   body += `<tr class="sr-tot">
     <td colspan="6">TOTAL FOR ${meta.range.isPeriod ? 'PAY PERIOD' : meta.range.mode === 'day' ? 'DATE' : 'DATE RANGE'}${T.holHours > 0 ? ` <span style="font-weight:400">· ${srPaidHoursText(T)}</span>` : ''}</td>
-    <td class="sr-num">${srHrs(T.hours)}</td><td class="sr-num">${srHrs(T.reg)}</td><td class="sr-num">${srHrs(T.ot)}</td>
+    <td class="sr-num">${srHrs(T.hours + (T.holHours || 0))}</td><td class="sr-num">${srHrs(T.reg)}</td><td class="sr-num">${srHrs(T.ot)}</td>
     ${showPay ? `<td class="sr-num">${$fmt(T.gross)}</td>` : ''}<td></td>
   </tr>`;
 
@@ -13998,7 +14009,7 @@ function srFullSheetHtml(r, opts, meta, n, total) {
         <div class="sr-h">Hours by location</div>
         ${r.houses.length ? `<table class="sr-table sr-mini">
           <thead><tr><th>House</th><th class="sr-num">Shifts</th><th class="sr-num">Hours</th><th class="sr-num">Regular</th><th class="sr-num">OT</th>${showPay ? '<th class="sr-num">Rate</th><th class="sr-num">Pay</th>' : ''}</tr></thead>
-          <tbody>${r.houses.map(h => `<tr><td>${esc(h.name)}${h.home ? ' <span class="sr-dim">(home)</span>' : ''}</td><td class="sr-num">${h.shifts}</td><td class="sr-num">${srHrs(h.hours)}</td><td class="sr-num">${srHrs(h.reg)}</td><td class="sr-num">${h.ot > 0 ? '<b>' + srHrs(h.ot) + '</b>' : srHrs(0)}</td>${showPay ? `<td class="sr-num">${h.rates.length === 1 ? $fmt(h.rates[0]) : 'varies'}</td><td class="sr-num">${$fmt(h.pay)}</td>` : ''}</tr>`).join('')}</tbody>
+          <tbody>${r.houses.map(h => `<tr><td>${esc(h.name)}${h.home ? ' <span class="sr-dim">(home)</span>' : ''}</td><td class="sr-num">${h.shifts}</td><td class="sr-num">${srHrs(h.hours)}</td><td class="sr-num">${srHrs(h.reg)}</td><td class="sr-num">${h.ot > 0 ? '<b>' + srHrs(h.ot) + '</b>' : srHrs(0)}</td>${showPay ? `<td class="sr-num">${h.rates.length === 1 ? $fmt(h.rates[0]) : 'varies'}</td><td class="sr-num">${$fmt(h.pay)}</td>` : ''}</tr>`).join('')}${srHolLocRows(r, showPay)}</tbody>
         </table>` : '<div class="sr-dim">No hours worked.</div>'}
         ${otByLocationOn() && r.houses.length ? `<div class="sr-dim" style="margin-top:4px">Overtime: ${PAY_CONFIG.otThreshold} hrs at the assigned location first, then any location.</div>` : ''}
       </div>
@@ -14392,7 +14403,7 @@ function srDownloadPDF() {
         ensure(RH, true);
         font('bold', FS, navy);
         doc.text(tx(`Week ${wi + 1} total${sign ? '' : ' | ' + w.days + ' day' + (w.days !== 1 ? 's' : '') + ' worked'}${w.holHours > 0 ? ' + ' + srHrs(w.holHours) + ' holiday pay hrs' : ''}`), M + 3, y + BL);
-        const sub = { Hours: srHrs(w.hours), Regular: srHrs(w.reg), OT: srHrs(w.ot), Pay: $fmt(w.pay) };
+        const sub = { Hours: srHrs(w.hours + (w.holHours || 0)), Regular: srHrs(w.reg), OT: srHrs(w.ot), Pay: $fmt(w.pay) };
         cols.forEach(c => { if (sub[c.h] !== undefined) cell(c, sub[c.h], y + BL); });
         doc.setDrawColor(...navy); doc.setLineWidth(0.6); doc.line(M, y + RH, R, y + RH);
         y += RH + 3;
@@ -14402,7 +14413,7 @@ function srDownloadPDF() {
       ensure(RH * 2, true);
       doc.setFillColor(255, 244, 214); doc.rect(M, y, UW, RH, 'F');
       font('bold', FS, navy);
-      doc.text(tx('Holiday pay (paid time, not hours worked - not counted toward overtime)'), M + 3, y + BL);
+      doc.text(tx('Included above: holiday pay (paid time, not hours worked - not counted toward overtime)'), M + 3, y + BL);
       const hs = { Hours: srHrs(T.holHours), Regular: '-', OT: '-', Pay: $fmt(T.holPay) };
       cols.forEach(c => { if (hs[c.h] !== undefined) cell(c, hs[c.h], y + BL); });
       y += RH + 2;
@@ -14411,7 +14422,8 @@ function srDownloadPDF() {
     doc.setFillColor(...navy); doc.rect(M, y, UW, sign ? 20 : 17, 'F');
     font('bold', sign ? 9.5 : 8.5, [255, 255, 255]);
     doc.text(tx((sign ? `TOTAL HOURS | ${T.days} day${T.days !== 1 ? 's' : ''} worked | Regular ${srHrs(T.reg)} | Overtime ${srHrs(T.ot)}` : `TOTAL FOR ${meta.range.isPeriod ? 'PAY PERIOD' : meta.range.mode === 'day' ? 'DATE' : 'DATE RANGE'}`) + (T.holHours > 0 && !sign ? ' | ' + srPaidHoursText(T) : '')), M + 3, y + (sign ? 14 : 12));
-    const tot = sign ? { Hours: srHrs(T.hours), Pay: $fmt(T.gross) } : { Hours: srHrs(T.hours), Regular: srHrs(T.reg), OT: srHrs(T.ot), Pay: $fmt(T.gross) };
+    const totH = srHrs(T.hours + (T.holHours || 0));
+    const tot = sign ? { Hours: totH, Pay: $fmt(T.gross) } : { Hours: totH, Regular: srHrs(T.reg), OT: srHrs(T.ot), Pay: $fmt(T.gross) };
     cols.forEach(c => { if (tot[c.h] !== undefined) cell(c, tot[c.h], y + (sign ? 14 : 12)); });
     y += sign ? 28 : 23;
     font('normal', 6.3, gray);
@@ -14434,6 +14446,25 @@ function srDownloadPDF() {
           if (showPay) { doc.text(h.rates.length === 1 ? $fmt(h.rates[0]) + '/hr' : 'rate varies', M + 420, y, { align: 'right' }); doc.text($fmt(h.pay), R, y, { align: 'right' }); }
           y += 11;
         });
+        // v149 — holiday pay rows and the total, as on the screen
+        const holPaidPdf = (r.holidays || []).filter(h => h.status === 'paid');
+        holPaidPdf.forEach(h => {
+          ensure(12); doc.setFillColor(255, 244, 214); doc.rect(M - 2, y - 8, R - M + 2, 11, 'F'); font('bold', 8, navy);
+          doc.text(tx(fit(`Holiday pay - ${h.name} (${srShortDate(h.date)})`, 240)), M, y);
+          doc.text(`${srHrs(h.hours)} hrs`, M + 330, y, { align: 'right' });
+          if (showPay) { doc.text($fmt(h.rate) + '/hr', M + 420, y, { align: 'right' }); doc.text($fmt(h.pay), R, y, { align: 'right' }); }
+          y += 11;
+        });
+        if (holPaidPdf.length) {
+          ensure(12); font('bold', 8, navy);
+          doc.setDrawColor(...navy); doc.setLineWidth(0.5); doc.line(M, y - 8, R, y - 8);
+          doc.text('Total', M, y + 1);
+          doc.text(`${T.shifts} shift${T.shifts !== 1 ? 's' : ''}`, M + 250, y + 1, { align: 'right' });
+          doc.text(`${srHrs(T.hours + T.holHours)} hrs`, M + 330, y + 1, { align: 'right' });
+          doc.text(`${srHrs(T.reg)} reg${T.ot > 0 ? ' / ' + srHrs(T.ot) + ' OT' : ''}`, M + 345, y + 1);
+          if (showPay) doc.text($fmt(T.gross), R, y + 1, { align: 'right' });
+          y += 12;
+        }
         y += 6;
       }
       // ── Time off (only when "Time off (PTO)" is ticked) ──
