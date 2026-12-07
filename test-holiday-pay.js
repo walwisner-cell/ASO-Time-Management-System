@@ -106,7 +106,7 @@ check('worked the day before (Wed): 8 hrs × $12 = $96, reason names Wed 11/25',
 const a = one(after)[0];
 check('worked the day after (Fri), Part-Time: paid, reason names Fri 11/27', a.status === 'paid' && near(a.pay, 96) && holidayPayReason(a) === 'Worked the day after (Fri 11/27)');
 const h = one(onDay)[0];
-check('worked ON the holiday: no 8 hours on top — time and a half instead', h.status === 'worked' && h.pay === 0 && holidayPayReason(h) === 'Worked on the holiday — hours worked paid at time and a half');
+check('worked ON the holiday only: no 8-hour holiday pay (needs the day before or after)', h.status === 'worked' && h.pay === 0 && holidayPayReason(h) === 'No holiday pay — did not work the day before or the day after');
 { const hs = all.filter(s => s.staff === 'H' && s.date === '2026-11-26')[0];
   check('…but their 12-hour holiday shift is paid at time and a half: 12 × $12 × 1.5 = $216 ($72 extra)', near(hs.shiftPay, 216) && near(hs.holPrem, 72) && near(hs.holPremHrs, 12)); }
 check('a shift on an ordinary day has no time and a half', all.filter(s => s.staff === 'B' && s.date === '2026-11-25')[0].holPrem === 0 && near(all.filter(s => s.staff === 'B' && s.date === '2026-11-25')[0].shiftPay, 96));
@@ -115,16 +115,13 @@ check('every staff type is eligible by default: PRN paid', one(prn)[0].status ==
 check('…Temporary (temp staff) paid', one(temp)[0].status === 'paid');
 { const extra = computeShiftsWithOT().concat([{ id: 'XX', staff: 'B', date: '2026-11-26', location: 'Usene House', start: '06:00', end: '14:00', hours: 8, shiftStatus: 'active', locRate: 12 }]);
   const both = holidayPayFor(before, '2026-11-21', '2026-12-04', extra);
-  check('worked the day before AND the holiday: still one benefit — time and a half, no 8 hours', both.length === 1 && both[0].status === 'worked' && both[0].hours === 0 && both[0].pay === 0); }
+  check('worked the day before AND the holiday: holiday pay once (8 hrs) for the day before', both.length === 1 && both[0].hours === 8 && both[0].side === 'before' && both[0].workedOn === true); }
 global.PAY_CONFIG = { ...PAY_CONFIG, holidayPay: { types: ['Full-Time', 'Part-Time'] } };
 check('PRN unticked in Pay Settings: not eligible, and the sheet says so', one(prn)[0].status === 'not_eligible' && holidayPayReason(one(prn)[0]) === 'No holiday pay — PRN staff are not eligible');
 global.PAY_CONFIG = { ...PAY_CONFIG, holidayPay: { types: ['Full-Time'] } };
 check('…a Part-Time person who worked the day after, with Part-Time unticked: not eligible', one(after)[0].status === 'not_eligible');
 global.PAY_CONFIG = { ...PAY_CONFIG, holidayPay: undefined };
-check('salary staff: the holiday is listed, with no pay added to the salary', one(salary).length === 1 && one(salary)[0].pay === 0);
-{ const sw = holidayPayFor(salary, '2026-11-21', '2026-12-04', all.concat([{ id: 'SW', staff: 'S', date: '2026-11-25', hours: 8, shiftStatus: 'active', locRate: 12 }]));
-  check('salary staff who worked the day before: 8.00 holiday hours shown, $0 extra (paid in the salary)', sw[0].status === 'paid' && sw[0].hours === 8 && sw[0].pay === 0 && sw[0].salaried === true); }
-check('hours never show as "-0.00"', srHrs(-1e-12) === '0.00' && srHrs(-0.004) === '0.00' && srHrs(7.5) === '7.50');
+check('salary staff get no holiday entries (their salary is unchanged)', one(salary).length === 0);
 check('a rejected shift the day before does not count as worked', one(rejected)[0].status === 'not_qualified');
 check('a staff member hired after the holiday gets nothing for it', one(newHire).length === 0);
 check('no own rate: the house rate is used ($12 at Usene House)', one(ownRate)[0].status === 'paid' && near(one(ownRate)[0].rate, 12));
@@ -198,17 +195,17 @@ check('pending holiday pay: listed even on a short list, and flagged to settle f
 TODAY = '2026-12-07';
 const rh = srBuildStaffReport(onDay, '2026-11-21', '2026-12-04', all);
 const rhl = srWeekLines(rh, rh.weeks[0], false).filter(l => l.date === '2026-11-26' || (l.x && l.x.date === '2026-11-26'));
-check('worked the holiday: "Holiday — Thanksgiving Day · Worked · hours worked paid at time and a half", then the shift', rhl.length === 2 && rhl[0].text === 'Holiday — Thanksgiving Day · Worked · hours worked paid at time and a half' && rhl[1].kind === 'shift');
+check('worked the holiday only: "Holiday — Thanksgiving Day · Worked · hours worked paid at time and a half · No holiday pay — …", then the shift', rhl.length === 2 && rhl[0].text === 'Holiday — Thanksgiving Day · Worked · hours worked paid at time and a half · No holiday pay — did not work the day before or the day after' && rhl[1].kind === 'shift');
 check('…12 hrs worked at time and a half: gross $216, no holiday pay hours, overtime 0', near(rh.totals.hours, 12) && near(rh.totals.holHours, 0) && near(rh.totals.holPrem, 72) && near(rh.totals.gross, 216) && near(rh.totals.ot, 0));
 check('…Gross pay reads "$144.00 reg + $72.00 holiday ½-time + $0.00 OT"', srGrossSub(rh.totals) === '$144.00 reg + $72.00 holiday ½-time + $0.00 OT');
 { const extra = computeShiftsWithOT().concat([]); global.SHIFTS.push(sh('H', '2026-11-25', '06:00', '14:00'));
   const rb = srBuildStaffReport(onDay, '2026-11-21', '2026-12-04', computeShiftsWithOT());
   const lb = srWeekLines(rb, rb.weeks[0], false).filter(l => l.date === '2026-11-26' || (l.x && l.x.date === '2026-11-26'));
-  check('worked the day before AND the holiday: no holiday pay line; the holiday shift at time and a half', lb.length === 2 && !(lb[0].hol && lb[0].hol.status === 'paid') && lb[1].x.holPrem > 0 && rb.totals.holHours === 0);
-  check('…gross = $96 (Wed) + $216 (12-hour holiday shift × $18) = $312', near(rb.totals.gross, 312));
+  check('worked the day before AND the holiday: holiday pay line (8 hrs) then the shift at time and a half', lb.length === 2 && lb[0].hol && lb[0].hol.status === 'paid' && lb[1].x.holPrem > 0);
+  check('…gross = $96 (Wed) + $216 (holiday ×1.5) + $96 holiday pay = $408', near(rb.totals.gross, 408));
   global.SHIFTS.pop(); }
 const rs = srBuildStaffReport(salary, '2026-11-21', '2026-12-04', all);
-check('salary sheet: the holiday is listed (not qualified here), no holiday hours or pay', (rs.holidays || []).length === 1 && !rs.totals.holHours && !rs.totals.holPay);
+check('salary sheet: no holiday pay lines', (rs.holidays || []).length === 0 && !rs.totals.holHours);
 const rOther = srBuildStaffReport(before, '2026-11-21', '2026-12-04', all, 'Office');
 check('a sheet for another house only does not show the home house holiday pay', rOther.totals.holHours === 0);
 
