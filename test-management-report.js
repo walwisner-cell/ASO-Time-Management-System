@@ -58,6 +58,19 @@ eval(extractFunctions([
   'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'locShiftStaffOn', 'locShiftStaffHistoryWith', 'locHasAllocation', 'mrObservedStaffing', 'mrDow', 'mrStaffingChanges', 'mrChangeText', 'mrSeenHtml', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport', 'mrSwot', 'mrSwotHtml', 'mrRuns', 'mrPersonDetail', 'mrPersonHtml', 'mrStaffReportHtml', 'mrHead', 'mrFoot', 'mrBar',
   'mrHead', 'mrFoot', 'mrBar', 'mrReportHtml'
 ]));
+
+// v146 — holiday pay code (used by srBuildStaffReport and buildPayrollDetailRows)
+{ const _h = require('fs').readFileSync(require('path').join(__dirname, 'ASO_OT_SYSTEM_SQL.html'), 'utf8');
+  const take = (start, endMark) => { const a = _h.indexOf(start); return _h.slice(a, _h.indexOf(endMark, a) + endMark.length); };
+  if (typeof HOLIDAY_LIST === 'undefined') eval(take('const HOLIDAY_LIST = [', '\n];').replace('const HOLIDAY_LIST', 'global.HOLIDAY_LIST'));
+  eval(take('const HOLIDAY_PAY_TYPES', ';').replace('const ', 'global.'));
+  eval(take('const HOLIDAY_PAY_DEFAULT', ';').replace('const ', 'global.'));
+}
+eval(extractFunctions(['holNthDow', 'holLastDow', 'holidayKeysOn', 'holidayName', 'holidayPayConfig', 'holidayPayFor', 'holidayPayReason',
+  'srAddDays', 'srDayName', 'srShortDate', 'shiftPayRate', 'staffLocOn', 'staffRateOn', 'staffHistoryValue', 'getLocRate',
+  'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex']));
+if (typeof todayLocalISO === 'undefined') eval(extractFunctions(['todayLocalISO']));
+
 global.ASO_LOGO = 'data:image/png;base64,';
 
 let passed = 0, failed = 0;

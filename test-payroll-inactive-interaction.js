@@ -37,6 +37,19 @@ eval(extractFunctions([
   'staffHistoryValue', 'staffLocOn', 'staffRateOn'
 ]));
 
+// v146 — holiday pay code (used by srBuildStaffReport and buildPayrollDetailRows)
+{ const _h = require('fs').readFileSync(require('path').join(__dirname, 'ASO_OT_SYSTEM_SQL.html'), 'utf8');
+  const take = (start, endMark) => { const a = _h.indexOf(start); return _h.slice(a, _h.indexOf(endMark, a) + endMark.length); };
+  if (typeof HOLIDAY_LIST === 'undefined') eval(take('const HOLIDAY_LIST = [', '\n];').replace('const HOLIDAY_LIST', 'global.HOLIDAY_LIST'));
+  eval(take('const HOLIDAY_PAY_TYPES', ';').replace('const ', 'global.'));
+  eval(take('const HOLIDAY_PAY_DEFAULT', ';').replace('const ', 'global.'));
+}
+eval(extractFunctions(['holNthDow', 'holLastDow', 'holidayKeysOn', 'holidayName', 'holidayPayConfig', 'holidayPayFor', 'holidayPayReason',
+  'srAddDays', 'srDayName', 'srShortDate', 'shiftPayRate', 'staffLocOn', 'staffRateOn', 'staffHistoryValue', 'getLocRate',
+  'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex']));
+if (typeof todayLocalISO === 'undefined') eval(extractFunctions(['todayLocalISO']));
+
+
 let passed = 0, failed = 0;
 function check(name, condition) {
   if (condition) { passed++; console.log(`  \u2713 ${name}`); }

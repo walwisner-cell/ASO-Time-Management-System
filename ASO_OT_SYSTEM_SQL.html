@@ -1562,6 +1562,7 @@
   #mr-output { overflow-x:auto; padding-bottom:8px; }
   /* v138 — SWOT analysis */
   .sr-hol td { background:#fff4d6 !important; color:#7a4b00 !important; font-weight:600; }
+  .sr-tile.sr-tile-hol { background:#fff4d6 !important; border-color:#e8c24a !important; }
   .sr-wk.sr-hol td { background:#fde9b8 !important; }
   .hol-tag { display:inline-block; margin-top:3px; padding:1px 6px; border-radius:6px; font-size:10px; font-family:var(--body, inherit); background:rgba(198,138,30,0.18); color:#F0C165; border:1px solid rgba(198,138,30,0.4); }
   .mr-notes { margin:4px 0 0 18px; padding:0; font-size:11px; line-height:1.45; color:#16283c; }
@@ -2865,7 +2866,15 @@
                 <div class="form-field" style="margin-top:10px"><label>ASO's own holidays (one per line: MM/DD/YYYY Name)</label>
                   <textarea id="cfg-hol-custom" rows="3" style="width:100%;font-family:var(--mono);font-size:12px" placeholder="12/24/2026 Christmas Eve"></textarea>
                   <div id="cfg-hol-error" style="display:none;margin-top:4px;font-size:12px;color:var(--danger2)"></div>
-                  <div style="font-size:11px;color:var(--text3);margin-top:4px">Shown on the Timesheet Log and on every staff and house timesheet. A holiday is shown on the day itself. This marks the day only; it does not change pay.</div>
+                  <div style="font-size:11px;color:var(--text3);margin-top:4px">Shown on the Timesheet Log and on every staff and house timesheet. A holiday is shown on the day itself. Holiday pay below is paid on these days.</div>
+                </div>
+                <div style="margin-top:14px;padding:12px 14px;border:1px solid #e8c24a;border-radius:10px;background:rgba(232,194,74,.08)">
+                  <label style="display:flex;gap:8px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;font-family:inherit;font-size:13px;font-weight:700;color:var(--text)"><input type="checkbox" id="cfg-holpay-on" style="width:auto;height:auto;margin:0"> Pay holiday pay</label>
+                  <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end;margin-top:10px">
+                    <div class="form-field" style="margin:0;max-width:170px"><label>Holiday pay hours</label><input type="number" id="cfg-holpay-hours" step="0.5" min="0.5" max="24" value="8"></div>
+                    <div><div style="font-size:11px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--text3);margin-bottom:6px">Who gets holiday pay</div><div id="cfg-holpay-types" style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px"></div></div>
+                  </div>
+                  <div style="font-size:11px;color:var(--text3);margin-top:8px">On a ticked holiday, an hourly staff member who does not work that day is paid these hours at their base rate if they worked the day before or the day after. Approved time off does not count as worked. If they work on the holiday, they are paid as normal for the hours entered. Holiday pay is paid time, not hours worked, so it does not count toward overtime. Salary and External staff are not affected.</div>
                 </div>
               </div>
               <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
@@ -5959,6 +5968,21 @@ function renderHolidaySettings() {
   const c = document.getElementById('cfg-hol-custom');
   if (c) c.value = ((PAY_CONFIG && PAY_CONFIG.customHolidays) || []).map(x => `${formatDateDisplay(x.date)} ${x.name}`).join('\n');
   const err = document.getElementById('cfg-hol-error'); if (err) { err.style.display = 'none'; err.textContent = ''; }
+  // v146 — holiday pay
+  const hp = holidayPayConfig();
+  const hpOn = document.getElementById('cfg-holpay-on'); if (hpOn) hpOn.checked = hp.on;
+  const hrs = document.getElementById('cfg-holpay-hours'); if (hrs) hrs.value = hp.hours;
+  const tb = document.getElementById('cfg-holpay-types');
+  if (tb) tb.innerHTML = HOLIDAY_PAY_TYPES.map((t, i) => `<label style="display:flex;gap:6px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;font-family:inherit;color:var(--text)"><input type="checkbox" id="cfg-holpay-type-${i}" data-type="${esc(t)}" style="width:auto;height:auto;margin:0"${hp.types.includes(t) ? ' checked' : ''}> ${esc(t === 'Temporary' ? 'Temporary (temp staff)' : t)}</label>`).join('');
+}
+function readHolidayPaySettings() {
+  const cur = holidayPayConfig();
+  const on = document.getElementById('cfg-holpay-on'), hrs = document.getElementById('cfg-holpay-hours');
+  if (!on || !hrs) return { value: cur };
+  const hours = parseFloat(hrs.value);
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 24) return { error: 'Holiday pay hours must be more than 0 and no more than 24. Use 8 for a normal holiday.' };
+  const types = HOLIDAY_PAY_TYPES.filter((t, i) => { const el = document.getElementById('cfg-holpay-type-' + i); return el ? el.checked : cur.types.includes(t); });
+  return { value: { on: on.checked, hours, types } };
 }
 function readHolidaySettings() {
   const keys = HOLIDAY_LIST.filter(h => { const el = document.getElementById('cfg-hol-' + h.key); return el ? el.checked : holidayKeysOn().includes(h.key); }).map(h => h.key);
@@ -5991,7 +6015,9 @@ function applyPayConfig() {
   const otByLocation = document.getElementById('cfg-ot-by-location').value !== '0';
   const hol = readHolidaySettings();
   if (hol.error) { showToast(hol.error, 'danger'); return; }
-  PAY_CONFIG = { ...PAY_CONFIG, anchorDate: anchor, periodDays: days, otThreshold: ot, otByLocation, mealBreakThresholdHours: mealBreakThreshold, officeBreakMin: officeBreak, holidays: hol.keys, customHolidays: hol.custom };
+  const holPay = readHolidayPaySettings();
+  if (holPay.error) { showToast(holPay.error, 'danger'); return; }
+  PAY_CONFIG = { ...PAY_CONFIG, anchorDate: anchor, periodDays: days, otThreshold: ot, otByLocation, mealBreakThresholdHours: mealBreakThreshold, officeBreakMin: officeBreak, holidays: hol.keys, customHolidays: hol.custom, holidayPay: holPay.value };
   dbSave();
   updateTopbarPeriod();
   updatePeriodPreview();
@@ -8650,10 +8676,29 @@ function buildPayrollDetailRows(label, periodStart) {
     };
   });
 
+  // v146 — holiday pay: one row per hourly staff member who qualified for a
+  // holiday in this period. Paid time, not hours worked: no overtime effect.
+  const pStart = periodStart || (shifts[0] && shifts[0].periodKey);
+  if (pStart) {
+    const { end: pe } = getPeriodForDate(pStart);
+    const pEnd = `${pe.getFullYear()}-${String(pe.getMonth() + 1).padStart(2, '0')}-${String(pe.getDate()).padStart(2, '0')}`;
+    const all = computeShiftsWithOT();
+    STAFF.filter(s => (s.payType || 'hourly') === 'hourly').forEach(s => {
+      const paid = holidayPayFor(s, pStart, pEnd, all).filter(h => h.status === 'paid');
+      if (!paid.length) return;
+      groups[s.id + '|holiday'] = {
+        staffId: s.id, name: `${s.last}, ${s.first}`, location: paid[0].home || staffLocOn(s, pStart) || '\u2014',
+        rate: paid[0].rate, wk1Reg: 0, wk2Reg: 0, wk1OT: 0, wk2OT: 0, regPay: 0, otPay: 0, shifts: 0, payType: 'hourly',
+        isHoliday: true, holHrs: paid.reduce((a, h) => a + h.hours, 0), holPay: paid.reduce((a, h) => a + h.pay, 0),
+        holNames: paid.map(h => h.name).join(', '), holDates: paid.map(h => h.date)
+      };
+    });
+  }
+
   return Object.values(groups).map(g => ({
     ...g,
-    totalHrs: g.wk1Reg + g.wk2Reg + g.wk1OT + g.wk2OT,
-    gross: g.regPay + g.otPay
+    totalHrs: g.wk1Reg + g.wk2Reg + g.wk1OT + g.wk2OT + (g.holHrs || 0),
+    gross: g.regPay + g.otPay + (g.holPay || 0)
   })).sort((a,b) => a.location.localeCompare(b.location) || a.name.localeCompare(b.name));
 }
 
@@ -8680,15 +8725,16 @@ function renderPayrollPage() {
   }
   banner.innerHTML = bannerHtml;
 
-  let totShifts=0, totReg=0, totOT=0, totRegP=0, totOTP=0;
+  let totShifts=0, totReg=0, totOT=0, totRegP=0, totOTP=0, totHolH=0, totHolP=0;
   detailRows.forEach(d => {
-    totShifts += d.shifts; totReg += d.wk1Reg+d.wk2Reg; totOT += d.wk1OT+d.wk2OT; totRegP += d.regPay; totOTP += d.otPay;
+    totShifts += d.shifts; totReg += d.wk1Reg+d.wk2Reg; totOT += d.wk1OT+d.wk2OT; totRegP += d.regPay; totOTP += d.otPay; totHolH += d.holHrs || 0; totHolP += d.holPay || 0;
   });
   document.getElementById('pr-summary').innerHTML = `
     <div class="rs-card"><div class="rs-label">Shifts</div><div class="rs-val count-up" data-target="${totShifts}">0</div></div>
     <div class="rs-card"><div class="rs-label">Regular Hrs</div><div class="rs-val count-up" data-target="${totReg}" style="color:var(--accent2)">0</div></div>
     <div class="rs-card"><div class="rs-label">OT Hours</div><div class="rs-val count-up" data-target="${totOT}" style="color:var(--warn)">0</div></div>
-    <div class="rs-card"><div class="rs-label">Gross Pay</div><div class="rs-val count-up" data-target="${totRegP+totOTP}" data-money style="color:var(--success)">$0.00</div></div>
+    ${totHolH > 0 ? `<div class="rs-card"><div class="rs-label">Holiday Pay Hrs</div><div class="rs-val count-up" data-target="${totHolH}" style="color:#c68a1e">0</div></div>` : ''}
+    <div class="rs-card"><div class="rs-label">Gross Pay</div><div class="rs-val count-up" data-target="${totRegP+totOTP+totHolP}" data-money style="color:var(--success)">$0.00</div></div>
   `;
   animateStatsIn('#pr-summary');
 
@@ -8697,6 +8743,7 @@ function renderPayrollPage() {
     const payTypeBadge = d.inactiveNeedsReview ? ' <span class="badge badge-danger" style="font-size:9px" title="This staff member is Inactive — their pay is held until reviewed on the Approvals page">⚠️ INACTIVE — NEEDS REVIEW</span>'
       : d.payType === 'salary' ? ' <span class="badge badge-info" style="font-size:9px">SALARY</span>'
       : d.payType === 'external' ? (d.needsEntry ? ' <span class="badge badge-danger" style="font-size:9px" title="No amount entered yet for this period">⚠️ NEEDS ENTRY</span>' : ' <span class="badge badge-muted" style="font-size:9px">EXTERNAL</span>')
+      : d.isHoliday ? ` <span class="badge badge-warn" style="font-size:9px" title="Paid time, not hours worked — not counted toward overtime">HOLIDAY PAY — ${esc(d.holNames)}</span>`
       : '';
     html += `<tr>
       <td style="color:var(--text3)">${esc(d.location)}</td>
@@ -8705,7 +8752,7 @@ function renderPayrollPage() {
       <td class="mono">${d.payType === 'salary' ? '\u2014' : (d.wk2Reg > 0 ? numFmt(d.wk2Reg) : '\u2014')}</td>
       <td class="mono" style="color:${d.wk1OT>0?'var(--warn)':'var(--text3)'}">${d.wk1OT > 0 ? numFmt(d.wk1OT) : '\u2014'}</td>
       <td class="mono" style="color:${d.wk2OT>0?'var(--warn)':'var(--text3)'}">${d.wk2OT > 0 ? numFmt(d.wk2OT) : '\u2014'}</td>
-      <td class="mono">${d.payType === 'salary' ? '\u2014' : numFmt(d.totalHrs)}</td>
+      <td class="mono">${d.payType === 'salary' ? '\u2014' : numFmt(d.totalHrs) + (d.isHoliday ? ' <span style="color:var(--text3);font-size:10px">holiday</span>' : '')}</td>
       <td class="mono" style="font-weight:600;color:var(--accent2)">${$fmt(d.gross)}</td>
     </tr>`;
   });
@@ -9106,6 +9153,7 @@ function generatePayStubPDF(rec, staffId) {
     const regHrs = r.wk1Reg + r.wk2Reg, otHrs = r.wk1OT + r.wk2OT;
     if (regHrs > 0) earningsRows.push([`${r.location} \u2014 Regular`, numFmt(regHrs), '$'+numFmt(r.rate), money(r.regPay)]);
     if (otHrs > 0) earningsRows.push([`${r.location} \u2014 Overtime`, numFmt(otHrs), '$'+numFmt(r.rate*1.5), money(r.otPay)]);
+    if (r.holHrs > 0) earningsRows.push([`Holiday pay \u2014 ${r.holNames}`, numFmt(r.holHrs), '$'+numFmt(r.rate), money(r.holPay)]);
   });
   drawSectionTable('EARNINGS', ['Description', 'Hours', 'Rate', 'Amount'], earningsRows, 'Gross Pay', money(emp.gross));
 
@@ -9155,6 +9203,7 @@ function buildPayStubHTML(rec, staffId) {
     const regHrs = r.wk1Reg + r.wk2Reg, otHrs = r.wk1OT + r.wk2OT;
     if (regHrs > 0) earningsRows += `<tr><td>${esc(r.location)} \u2014 Regular</td><td class="mono">${numFmt(regHrs)}</td><td class="mono">$${numFmt(r.rate)}</td><td class="mono">${$fmt(r.regPay)}</td></tr>`;
     if (otHrs > 0)  earningsRows += `<tr><td>${esc(r.location)} \u2014 Overtime</td><td class="mono">${numFmt(otHrs)}</td><td class="mono">$${numFmt(r.rate*1.5)}</td><td class="mono">${$fmt(r.otPay)}</td></tr>`;
+    if (r.holHrs > 0) earningsRows += `<tr><td>Holiday pay \u2014 ${esc(r.holNames)}</td><td class="mono">${numFmt(r.holHrs)}</td><td class="mono">$${numFmt(r.rate)}</td><td class="mono">${$fmt(r.holPay)}</td></tr>`;
   });
 
   const deductionRows = emp.deductions.filter(d => d.amount !== 0).map(d =>
@@ -9458,8 +9507,8 @@ function exportPayrollCSV() {
   csv += 'HOURS & GROSS PAY BY HOUSE\n';
   csv += '"House","Staff Name","Reg Wk1","Reg Wk2","OT Wk1","OT Wk2","Total Hrs","Rate","Gross"\n';
   (rec.rows||[]).forEach(r => {
-    csv += [r.location, r.name, r.wk1Reg.toFixed(2), r.wk2Reg.toFixed(2), r.wk1OT.toFixed(2), r.wk2OT.toFixed(2),
-            r.totalHrs.toFixed(2), r.rate.toFixed(2), r.gross.toFixed(2)]
+    csv += [r.isHoliday ? `${r.location} \u2014 Holiday pay (${r.holNames})` : r.location, r.name, r.wk1Reg.toFixed(2), r.wk2Reg.toFixed(2), r.wk1OT.toFixed(2), r.wk2OT.toFixed(2),
+            r.totalHrs.toFixed(2), Number(r.rate || 0).toFixed(2), r.gross.toFixed(2)]
       .map(v => `"${csvSafe(v).replace(/"/g,'""')}"`).join(',') + '\n';
   });
 
@@ -11459,8 +11508,9 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
   });
   const counted = rows.filter(r => !r.rejected);
   const sum = (arr, k) => arr.reduce((a, r) => a + (r[k] || 0), 0);
-
-  // ── Workweeks ──
+  // v146 — holiday pay. On a one-house sheet it is shown only on the home house's sheet.
+  const holidays = holidayPayFor(stNow, fromISO, toISO, allComputed).filter(h => !onlyHouse || h.home === onlyHouse);
+  const holPaid = holidays.filter(h => h.status === 'paid');
   const weeks = [];
   let ws = srWeekStart(fromISO);
   for (let guard = 0; ws <= toISO && guard < 60; guard++) {
@@ -11468,9 +11518,11 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
     const wRows = rows.filter(r => r.weekStart === ws);
     const wCounted = wRows.filter(r => !r.rejected);
     const hours = sum(wCounted, 'hours');
+    const wHol = holPaid.filter(h => h.date >= ws && h.date <= we);
     weeks.push({
       start: ws, end: we, partial: ws < fromISO || we > toISO, rows: wRows,
-      hours, reg: sum(wCounted, 'reg'), ot: sum(wCounted, 'ot'), pay: sum(wCounted, 'pay'),
+      hours, reg: sum(wCounted, 'reg'), ot: sum(wCounted, 'ot'), pay: sum(wCounted, 'pay') + sum(wHol, 'pay'),
+      holHours: sum(wHol, 'hours'), holPay: sum(wHol, 'pay'),
       days: new Set(wCounted.map(r => r.date)).size, over40: Math.max(0, hours - 40)
     });
     ws = srAddDays(ws, 7);
@@ -11481,7 +11533,8 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
     shifts: counted.length, rejected: rows.length - counted.length,
     days: new Set(counted.map(r => r.date)).size,
     hours: sum(counted, 'hours'), reg: sum(counted, 'reg'), ot: sum(counted, 'ot'),
-    regPay: sum(counted, 'regPay'), otPay: sum(counted, 'otPay'), gross: sum(counted, 'pay'),
+    regPay: sum(counted, 'regPay'), otPay: sum(counted, 'otPay'), gross: sum(counted, 'pay') + sum(holPaid, 'pay'),
+    holHours: sum(holPaid, 'hours'), holPay: sum(holPaid, 'pay'), holDays: holPaid.length,
     longest: counted.reduce((m, r) => Math.max(m, r.hours), 0),
     otCombined: sum(counted, 'otCombined')
   };
@@ -11584,6 +11637,8 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
     const before = staffLocOn(stNow, srAddDays(e.effectiveFrom, -1));
     if (before !== e.loc) notes.push({ level: 'info', text: `Home location changed from ${before || 'none'} to ${e.loc} on ${fd(e.effectiveFrom)}. Each shift is counted with the home location in place on its date.` });
   });
+  holidays.filter(h => h.status === 'pending').forEach(h => notes.push({ level: 'action', text: `${fd(h.date)} — ${h.name}: holiday pay is not decided yet. It is paid if ${srDayName(h.after)} ${fd(h.after)} is worked.` }));
+  if (holPaid.length) notes.push({ level: 'info', text: `Holiday pay: ${holPaid.map(h => `${h.name} (${fd(h.date)}), ${srHrs(h.hours)} hrs`).join('; ')}. Holiday pay is paid time, not hours worked, and does not count toward overtime.` });
   if (!rows.length) notes.push({ level: 'info', text: 'No hours recorded in this date range.' });
 
   // ── At a glance ──
@@ -11597,7 +11652,8 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
   // Year to date: January 1 of the report's last year through its last date.
   const yStart = toISO.slice(0, 4) + '-01-01';
   const ytdRows = allComputed.filter(s => s.staff === st.id && s.shiftStatus !== 'rejected' && s.date >= yStart && s.date <= toISO);
-  const ytd = { hours: ytdRows.reduce((a, s) => a + s.hours, 0), ot: ytdRows.reduce((a, s) => a + s.otHrs, 0), gross: ytdRows.reduce((a, s) => a + s.shiftPay, 0) };
+  const ytdHol = holidayPayFor(stNow, yStart, toISO, allComputed).filter(h => h.status === 'paid').reduce((a, h) => a + h.pay, 0);
+  const ytd = { hours: ytdRows.reduce((a, s) => a + s.hours, 0), ot: ytdRows.reduce((a, s) => a + s.otHrs, 0), gross: ytdRows.reduce((a, s) => a + s.shiftPay, 0) + ytdHol };
 
   // Shifts by type (a double entered as two back-to-back shifts counts once).
   const typeCounts = {};
@@ -11605,7 +11661,7 @@ function srBuildStaffReport(st, fromISO, toISO, allComputed, onlyHouse) {
   const typeOrder = ['1st Shift', '2nd Shift', '3rd Shift', 'Double Shift', 'Normal Hours', 'Other hours'];
   const shiftTypes = typeOrder.filter(k => typeCounts[k]).map(k => ({ label: k, count: typeCounts[k] }));
 
-  return { shiftTypes, staff: st, from: fromISO, to: toISO, payType, onlyHouse: onlyHouse || '', rows, weeks, totals, allHouses, houses, otherHouses, rates, leave, leaveHours, streak: best, stats, ytd, notes };
+  return { shiftTypes, staff: st, from: fromISO, to: toISO, payType, onlyHouse: onlyHouse || '', rows, weeks, totals, holidays, allHouses, houses, otherHouses, rates, leave, leaveHours, streak: best, stats, ytd, notes };
 }
 
 // For Payroll: everyone who worked somewhere other than their home house,
@@ -13469,6 +13525,72 @@ function holidayName(iso) {
   const c = ((PAY_CONFIG && PAY_CONFIG.customHolidays) || []).find(x => x && x.date === iso);
   return c ? String(c.name) : '';
 }
+// v146 — Holiday pay.
+// On a holiday ticked in Pay Settings, an eligible staff member who does not
+// work that day is paid the holiday pay hours (8 by default) at their base
+// rate, if they worked the calendar day before OR the day after. Someone who
+// works on the holiday is paid as normal for the hours entered, with no extra
+// holiday pay. Approved time off on the day before or after does not count as
+// worked. Holiday pay is paid time, not hours worked, so it never counts toward
+// overtime. Only hourly staff whose employment type is ticked are eligible.
+const HOLIDAY_PAY_TYPES = ['Full-Time', 'Part-Time', 'PRN', 'Temporary'];
+const HOLIDAY_PAY_DEFAULT = { on: true, hours: 8, types: ['Full-Time', 'Part-Time'] };
+function holidayPayConfig() {
+  const c = (PAY_CONFIG && PAY_CONFIG.holidayPay && typeof PAY_CONFIG.holidayPay === 'object') ? PAY_CONFIG.holidayPay : {};
+  const hours = Number(c.hours);
+  return {
+    on: c.on !== false,
+    hours: Number.isFinite(hours) && hours > 0 && hours <= 24 ? hours : HOLIDAY_PAY_DEFAULT.hours,
+    types: Array.isArray(c.types) ? c.types.filter(t => HOLIDAY_PAY_TYPES.includes(t)) : HOLIDAY_PAY_DEFAULT.types.slice()
+  };
+}
+// One entry per holiday in the dates, for an hourly staff member:
+//   status 'paid'          — qualified; hours, rate, pay, by (the day worked), side ('before'|'after')
+//   status 'worked'        — worked on the holiday; paid as normal for the hours entered
+//   status 'pending'       — not yet known (the day after has not happened yet)
+//   status 'not_qualified' — did not work the day before or the day after
+//   status 'not_eligible'  — this employment type does not get holiday pay
+// Salary and external staff, a staff member not yet hired, and holiday pay
+// turned off give no entries. Pure apart from PAY_CONFIG and today's date.
+function holidayPayFor(st, fromISO, toISO, allShifts, todayISO) {
+  if (!st || (st.payType || 'hourly') !== 'hourly' || !fromISO || !toISO) return [];
+  const cfg = holidayPayConfig();
+  if (!cfg.on) return [];
+  const today = todayISO || todayLocalISO();
+  const type = String(st.type || '').trim();
+  const eligible = cfg.types.includes(type) && st.status !== 'Inactive';
+  const worked = new Set((allShifts || []).filter(s => s.staff === st.id && s.shiftStatus !== 'rejected' && Number(s.hours) > 0).map(s => s.date));
+  const out = [];
+  for (let d = fromISO, guard = 0; d <= toISO && guard < 400; d = srAddDays(d, 1), guard++) {
+    const name = holidayName(d);
+    if (!name || (st.start && d < st.start)) continue;
+    const home = staffLocOn(st, d);
+    const base = { date: d, name, home, hours: 0, rate: 0, pay: 0 };
+    if (worked.has(d)) { out.push({ ...base, status: 'worked' }); continue; }
+    if (!eligible) { out.push({ ...base, status: 'not_eligible', type: type || 'this employment type' }); continue; }
+    const before = srAddDays(d, -1), after = srAddDays(d, 1);
+    const by = worked.has(before) ? before : worked.has(after) ? after : '';
+    if (by) {
+      let rate = shiftPayRate(st, home, d);
+      if (!(rate > 0)) { const s = (allShifts || []).find(x => x.staff === st.id && x.date === by && x.shiftStatus !== 'rejected'); rate = s ? Number(s.locRate) || 0 : 0; }
+      const pay = Math.round(cfg.hours * rate * 100) / 100;
+      out.push({ ...base, status: 'paid', hours: cfg.hours, rate, pay, by, side: by === before ? 'before' : 'after' });
+    } else if (after >= today) out.push({ ...base, status: 'pending', after });
+    else out.push({ ...base, status: 'not_qualified' });
+  }
+  return out;
+}
+// Plain words for why holiday pay was or was not paid.
+function holidayPayReason(h) {
+  if (!h) return '';
+  if (h.status === 'paid') return `Worked the day ${h.side} (${srDayName(h.by)} ${srShortDate(h.by)})`;
+  if (h.status === 'worked') return 'Worked on the holiday — paid for the hours worked';
+  if (h.status === 'pending') return `Holiday pay pending — paid if ${srDayName(h.after)} ${srShortDate(h.after)} is worked`;
+  if (h.status === 'not_qualified') return 'No holiday pay — did not work the day before or the day after';
+  if (h.status === 'not_eligible') return `No holiday pay — ${h.type} staff are not eligible`;
+  return '';
+}
+
 // One list of "lines" per week, shared by the screen, the printout and the
 // PDF: either a shift, or (when "List every day" is on) a day with nothing
 // worked, shown as Off or as approved time off.
@@ -13486,14 +13608,34 @@ function srWeekLines(r, w, everyDay) {
     if (dayRows.length) {
       if (hol) lines.push({ kind: 'holiday', date: d, day: srDayName(d), text: `Holiday — ${hol} · Worked` });
       dayRows.forEach(x => { seen.add(x); lines.push({ kind: 'shift', x }); });
-    } else if (everyDay) {
+    } else {
+      // v146 — holiday pay (and a pending one) is always listed, because it is pay.
+      const hp = hol ? (r.holidays || []).find(h => h.date === d) : null;
+      if (hp && hp.status === 'paid') { lines.push({ kind: 'holiday', date: d, day: srDayName(d), hol: hp, text: `Holiday pay — ${hol} · ${holidayPayReason(hp)}` }); continue; }
+      if (!everyDay && !(hp && hp.status === 'pending')) continue;
       const lv = r.leave.find(l => l.status === 'approved' && l.startDate <= d && l.endDate >= d);
       const base = lv ? 'Approved time off — ' + srLeaveLabel(lv.type) : d >= todayLocalISO() ? 'Not yet worked' : 'No hours recorded';
-      lines.push({ kind: hol ? 'holiday' : 'off', date: d, day: srDayName(d), text: hol ? `Holiday — ${hol} · ${base}` : base });
+      const why = hp ? ' · ' + holidayPayReason(hp) : '';
+      lines.push({ kind: hol ? 'holiday' : 'off', date: d, day: srDayName(d), hol: hp || null, text: hol ? `Holiday — ${hol} · ${base}${why}` : base });
     }
   }
   w.rows.forEach(x => { if (!seen.has(x)) lines.push({ kind: 'shift', x }); });   // nothing is ever dropped
   return lines;
+}
+
+// v146 — a non-shift line on the screen/print sheets. A paid holiday gets its
+// hours and pay in the right columns; every other line is one wide cell.
+function srOffRowHtml(ln, cols, layout, showPay) {
+  const date = `<td class="sr-nw"><b>${ln.day}</b> ${esc(formatDateDisplay(ln.date))}</td>`;
+  const h = ln.hol;
+  if (!h || h.status !== 'paid') return `<tr class="sr-off${ln.kind === 'holiday' ? ' sr-hol' : ''}">${date}<td colspan="${cols - 1}">${esc(ln.text)}</td></tr>`;
+  const what = `<b>Holiday pay — ${esc(h.name)}</b><br><span style="font-weight:400;font-size:11px">${esc(holidayPayReason(h))}</span>`;
+  if (layout === 'sign') return `<tr class="sr-hol">${date}<td class="sr-nw">Holiday</td><td colspan="3">${what}</td><td class="sr-num"><b>${srHrs(h.hours)}</b></td>${showPay ? `<td class="sr-num">${$fmt(h.pay)}</td>` : ''}</tr>`;
+  return `<tr class="sr-hol">${date}<td class="sr-nw">Holiday</td><td colspan="4">${what}</td><td class="sr-num"><b>${srHrs(h.hours)}</b></td><td class="sr-num">—</td><td class="sr-num">—</td>${showPay ? `<td class="sr-num">${$fmt(h.pay)}</td>` : ''}<td class="sr-src">Holiday pay${showPay ? `<br><span style="font-weight:400">${srHrs(h.hours)} hrs × ${$fmt(h.rate)}</span>` : ''}</td></tr>`;
+}
+// The paid-hours wording used on the totals line when there is holiday pay.
+function srPaidHoursText(T) {
+  return T.holHours > 0 ? `${srHrs(T.hours)} hrs worked + ${srHrs(T.holHours)} holiday = ${srHrs(T.hours + T.holHours)} paid hrs` : '';
 }
 
 // Approval wording, shared by the screen/print sheets and the PDF.
@@ -13670,7 +13812,7 @@ function srSignSheetHtml(r, opts, meta, n, total) {
     const lines = srWeekLines(r, w, opts.everyDay);
     if (!lines.length) body += `<tr><td colspan="${cols}" class="sr-dim" style="font-style:italic">No time recorded this week</td></tr>`;
     lines.forEach(ln => {
-      if (ln.kind !== 'shift') { body += `<tr class="sr-off${ln.kind === 'holiday' ? ' sr-hol' : ''}"><td class="sr-nw"><b>${ln.day}</b> ${esc(formatDateDisplay(ln.date))}</td><td colspan="${cols - 1}">${esc(ln.text)}</td></tr>`; return; }
+      if (ln.kind !== 'shift') { body += srOffRowHtml(ln, cols, 'sign', showPay); return; }
       const x = ln.x;
       body += `<tr class="${x.rejected ? 'sr-rej' : ''}">
         <td class="sr-nw"><b>${x.day}</b> ${esc(formatDateDisplay(x.date))}</td>
@@ -13682,9 +13824,10 @@ function srSignSheetHtml(r, opts, meta, n, total) {
         ${showPay ? `<td class="sr-num">${x.rejected ? '' : $fmt(x.pay)}</td>` : ''}
       </tr>`;
     });
-    if (r.weeks.length > 1) body += `<tr class="sr-sub"><td colspan="5">Week ${wi + 1} total</td><td class="sr-num">${srHrs(w.hours)}</td>${showPay ? `<td class="sr-num">${$fmt(w.pay)}</td>` : ''}</tr>`;
+    if (r.weeks.length > 1) body += `<tr class="sr-sub"><td colspan="5">Week ${wi + 1} total${w.holHours > 0 ? ` <span style="font-weight:400">+ ${srHrs(w.holHours)} holiday pay hrs</span>` : ''}</td><td class="sr-num">${srHrs(w.hours)}</td>${showPay ? `<td class="sr-num">${$fmt(w.pay)}</td>` : ''}</tr>`;
   });
-  body += `<tr class="sr-tot"><td colspan="5">TOTAL HOURS · ${T.days} day${T.days !== 1 ? 's' : ''} worked · Regular ${srHrs(T.reg)} · Overtime ${srHrs(T.ot)}</td><td class="sr-num">${srHrs(T.hours)}</td>${showPay ? `<td class="sr-num">${$fmt(T.gross)}</td>` : ''}</tr>`;
+  if (T.holHours > 0) body += `<tr class="sr-sub sr-hol"><td colspan="5">Holiday pay (paid time, not hours worked — not counted toward overtime)</td><td class="sr-num">${srHrs(T.holHours)}</td>${showPay ? `<td class="sr-num">${$fmt(T.holPay)}</td>` : ''}</tr>`;
+  body += `<tr class="sr-tot"><td colspan="5">TOTAL HOURS · ${T.days} day${T.days !== 1 ? 's' : ''} worked · Regular ${srHrs(T.reg)} · Overtime ${srHrs(T.ot)}${T.holHours > 0 ? ' · ' + srPaidHoursText(T) : ''}</td><td class="sr-num">${srHrs(T.hours)}</td>${showPay ? `<td class="sr-num">${$fmt(T.gross)}</td>` : ''}</tr>`;
 
   return `<section class="sr-sheet sr-signcopy" id="sr-sheet-${esc(st.id)}">
     <div class="sr-head">
@@ -13727,7 +13870,7 @@ function srFullSheetHtml(r, opts, meta, n, total) {
     const lines = srWeekLines(r, w, opts.everyDay);
     if (!lines.length) body += `<tr><td colspan="${cols}" class="sr-dim" style="font-style:italic">No shifts this week</td></tr>`;
     lines.forEach(ln => {
-      if (ln.kind !== 'shift') { body += `<tr class="sr-off${ln.kind === 'holiday' ? ' sr-hol' : ''}"><td class="sr-nw"><b>${ln.day}</b> ${esc(formatDateDisplay(ln.date))}</td><td colspan="${cols - 1}">${esc(ln.text)}</td></tr>`; return; }
+      if (ln.kind !== 'shift') { body += srOffRowHtml(ln, cols, 'full', showPay); return; }
       const x = ln.x;
       body += `<tr class="${x.rejected ? 'sr-rej' : ''}">
         <td class="sr-nw"><b>${x.day}</b> ${esc(formatDateDisplay(x.date))}</td>
@@ -13744,13 +13887,18 @@ function srFullSheetHtml(r, opts, meta, n, total) {
       </tr>`;
     });
     body += `<tr class="sr-sub">
-      <td colspan="6">Week ${wi + 1} total · ${w.days} day${w.days !== 1 ? 's' : ''} worked</td>
+      <td colspan="6">Week ${wi + 1} total · ${w.days} day${w.days !== 1 ? 's' : ''} worked${w.holHours > 0 ? ` <span style="font-weight:400">+ ${srHrs(w.holHours)} holiday pay hrs</span>` : ''}</td>
       <td class="sr-num">${srHrs(w.hours)}</td><td class="sr-num">${srHrs(w.reg)}</td><td class="sr-num">${srHrs(w.ot)}</td>
       ${showPay ? `<td class="sr-num">${$fmt(w.pay)}</td>` : ''}<td></td>
     </tr>`;
   });
+  if (T.holHours > 0) body += `<tr class="sr-sub sr-hol">
+    <td colspan="6">Holiday pay (paid time, not hours worked — not counted toward overtime)</td>
+    <td class="sr-num">${srHrs(T.holHours)}</td><td class="sr-num">—</td><td class="sr-num">—</td>
+    ${showPay ? `<td class="sr-num">${$fmt(T.holPay)}</td>` : ''}<td></td>
+  </tr>`;
   body += `<tr class="sr-tot">
-    <td colspan="6">TOTAL FOR ${meta.range.isPeriod ? 'PAY PERIOD' : meta.range.mode === 'day' ? 'DATE' : 'DATE RANGE'}</td>
+    <td colspan="6">TOTAL FOR ${meta.range.isPeriod ? 'PAY PERIOD' : meta.range.mode === 'day' ? 'DATE' : 'DATE RANGE'}${T.holHours > 0 ? ` <span style="font-weight:400">· ${srPaidHoursText(T)}</span>` : ''}</td>
     <td class="sr-num">${srHrs(T.hours)}</td><td class="sr-num">${srHrs(T.reg)}</td><td class="sr-num">${srHrs(T.ot)}</td>
     ${showPay ? `<td class="sr-num">${$fmt(T.gross)}</td>` : ''}<td></td>
   </tr>`;
@@ -13785,8 +13933,9 @@ function srFullSheetHtml(r, opts, meta, n, total) {
     <div class="sr-tiles">
       ${(h => tile(h.label, h.value, h.sub))(srHoursTile(r))}
       ${(x => tile('Regular hours', x.reg, x.regSub) + tile('Overtime hours', x.ot, x.otSub))(srRegOtTiles(r))}
+      ${T.holHours > 0 ? `<div class="sr-tile sr-tile-hol"><div class="sr-tile-l">Holiday pay hours</div><div class="sr-tile-v">${srHrs(T.holHours)}</div><div class="sr-tile-s">${esc(r.holidays.filter(h => h.status === 'paid').map(h => h.name).join(', '))} · not overtime</div></div>` : ''}
       ${srLeaveOn() ? tile('Approved time off', srHrs(r.leaveHours), 'hours') : ''}
-      ${showPay ? tile('Gross pay', $fmt(T.gross), `${$fmt(T.regPay)} reg + ${$fmt(T.otPay)} OT`) : ''}
+      ${showPay ? tile('Gross pay', $fmt(T.gross), `${$fmt(T.regPay)} reg${T.holPay > 0 ? ' + ' + $fmt(T.holPay) + ' holiday' : ''} + ${$fmt(T.otPay)} OT`) : ''}
     </div>
 
     ${srOtherHousesHtml(r, showPay ? 5 : 4)}
@@ -13896,11 +14045,11 @@ function srExportCSV() {
   csv += line(['Overtime rule', `After ${otRuleText()}`]) + '\n';
 
   csv += line(['SUMMARY']);
-  csv += line(['Staff ID', 'Last name', 'First name', 'Home location', 'Status', 'Days worked', 'Shifts', 'Hours', 'Regular hrs', 'OT hrs'].concat(srLeaveOn() ? ['Approved time off hrs'] : []).concat(opts.showPay ? ['Regular pay', 'OT pay', 'Gross pay'] : []).concat(['Items to settle', 'Items to check', 'Hours at other houses']));
+  csv += line(['Staff ID', 'Last name', 'First name', 'Home location', 'Status', 'Days worked', 'Shifts', 'Hours', 'Regular hrs', 'OT hrs', 'Holiday pay hrs'].concat(srLeaveOn() ? ['Approved time off hrs'] : []).concat(opts.showPay ? ['Regular pay', 'OT pay', 'Holiday pay', 'Gross pay'] : []).concat(['Items to settle', 'Items to check', 'Hours at other houses']));
   reports.forEach(r => {
     const pay = opts.showPay && r.payType === 'hourly';
-    csv += line([r.staff.id, r.staff.last, r.staff.first, r.staff.loc || '', r.staff.status, r.totals.days, r.totals.shifts, srHrs(r.totals.hours), srHrs(r.totals.reg), srHrs(r.totals.ot)].concat(srLeaveOn() ? [srHrs(r.leaveHours)] : [])
-      .concat(opts.showPay ? (pay ? [r.totals.regPay.toFixed(2), r.totals.otPay.toFixed(2), r.totals.gross.toFixed(2)] : ['', '', '']) : [])
+    csv += line([r.staff.id, r.staff.last, r.staff.first, r.staff.loc || '', r.staff.status, r.totals.days, r.totals.shifts, srHrs(r.totals.hours), srHrs(r.totals.reg), srHrs(r.totals.ot), srHrs(r.totals.holHours || 0)].concat(srLeaveOn() ? [srHrs(r.leaveHours)] : [])
+      .concat(opts.showPay ? (pay ? [r.totals.regPay.toFixed(2), r.totals.otPay.toFixed(2), (r.totals.holPay || 0).toFixed(2), r.totals.gross.toFixed(2)] : ['', '', '', '']) : [])
       .concat([r.notes.filter(x => x.level === 'action').length, r.notes.filter(x => x.level === 'check').length, (t => t ? t.items.join('; ') : '')(srOtherHousesText(r))]));
   });
 
@@ -13926,6 +14075,14 @@ function srExportCSV() {
         .concat([srSourceLabel(x.source), x.rejected ? 'No - rejected' : 'Yes', x.flags.join('; ')]));
     });
   });
+
+  const holCsv = reports.flatMap(r => (r.holidays || []).map(h => ({ r, h })));
+  if (holCsv.length) {
+    csv += '\n' + line(['HOLIDAYS AND HOLIDAY PAY']);
+    csv += line(['Staff ID', 'Last name', 'First name', 'Date', 'Holiday', 'Outcome', 'Holiday pay hrs'].concat(opts.showPay ? ['Rate', 'Holiday pay'] : []));
+    holCsv.forEach(({ r, h }) => { const paid = h.status === 'paid', pay = opts.showPay && r.payType === 'hourly' && paid;
+      csv += line([r.staff.id, r.staff.last, r.staff.first, formatDateDisplay(h.date), h.name, holidayPayReason(h), paid ? srHrs(h.hours) : '0.00'].concat(opts.showPay ? (pay ? [Number(h.rate).toFixed(2), h.pay.toFixed(2)] : ['', '']) : [])); });
+  }
 
   if (opts.showNotes) {
     csv += '\n' + line(['ITEMS TO REVIEW']);
@@ -14125,11 +14282,13 @@ function srDownloadPDF() {
       y += 34;
       // ── Summary tiles ──
       const tiles = [(h => [h.label.toUpperCase(), h.value, h.sub])(srHoursTile(r)), ...(x => [['REGULAR HOURS', x.reg, x.regSub], ['OVERTIME HOURS', x.ot, x.otSub]])(srRegOtTiles(r))].concat(srLeaveOn() ? [['APPROVED TIME OFF', srHrs(r.leaveHours), 'hours']] : []);
-      if (showPay) tiles.push(['GROSS PAY', $fmt(T.gross), `${$fmt(T.regPay)} reg + ${$fmt(T.otPay)} OT`]);
+      if (T.holHours > 0) tiles.splice(3, 0, ['HOLIDAY PAY HOURS', srHrs(T.holHours), r.holidays.filter(h => h.status === 'paid').map(h => h.name).join(', ') + ' | not overtime', 'hol']);
+      if (showPay) tiles.push(['GROSS PAY', $fmt(T.gross), `${$fmt(T.regPay)} reg${T.holPay > 0 ? ' + ' + $fmt(T.holPay) + ' holiday' : ''} + ${$fmt(T.otPay)} OT`]);
       const gap = 8, tw = (UW - gap * (tiles.length - 1)) / tiles.length;
       tiles.forEach((t, i) => {
         const bx = M + i * (tw + gap);
-        doc.setFillColor(...shade); doc.roundedRect(bx, y, tw, 40, 3, 3, 'F');
+        if (t[3] === 'hol') doc.setFillColor(255, 244, 214); else doc.setFillColor(...shade);
+        doc.roundedRect(bx, y, tw, 40, 3, 3, 'F');
         font('normal', 6.5, gray); doc.text(t[0], bx + 8, y + 12);
         font('bold', 14, navy); doc.text(tx(t[1]), bx + 8, y + 26);
         font('normal', 6.5, gray); if (t[2]) doc.text(fit(t[2], tw - 12), bx + 8, y + 35);
@@ -14166,7 +14325,15 @@ function srDownloadPDF() {
         if (ln.kind !== 'shift') {
           if (ln.kind === 'holiday') { doc.setFillColor(255, 244, 214); doc.rect(M, y, UW, RH, 'F'); }
           font(ln.kind === 'holiday' ? 'bold' : 'normal', FS, ln.kind === 'holiday' ? navy : gray);
-          cell(cols[0], `${ln.day} ${formatDateDisplay(ln.date)}`, y + BL); doc.text(tx(ln.text), cols[2].x + 3, y + BL);
+          cell(cols[0], `${ln.day} ${formatDateDisplay(ln.date)}`, y + BL);
+          if (ln.hol && ln.hol.status === 'paid') {
+            // v146 — holiday pay: hours and pay in their own columns.
+            const h = ln.hol;
+            cell(cols[1], 'Holiday', y + BL);
+            doc.text(tx(fit(`${h.name} - worked ${srDayName(h.by)} ${srShortDate(h.by)} (day ${h.side})`, (cols.find(c => c.h === 'Hours').x - cols[2].x) - 6)), cols[2].x + 3, y + BL);
+            const hv = { Hours: srHrs(h.hours), Regular: '-', OT: '-', Pay: $fmt(h.pay), 'Entry / notes': 'Holiday pay' };
+            cols.forEach(c => { if (hv[c.h] !== undefined) cell(c, hv[c.h], y + BL); });
+          } else doc.text(tx(ln.text), cols[2].x + 3, y + BL);
         } else {
           const x = ln.x;
           font('normal', FS, x.rejected ? gray : navy);
@@ -14188,17 +14355,26 @@ function srDownloadPDF() {
       if (showWeek) {
         ensure(RH, true);
         font('bold', FS, navy);
-        doc.text(tx(`Week ${wi + 1} total${sign ? '' : ' | ' + w.days + ' day' + (w.days !== 1 ? 's' : '') + ' worked'}`), M + 3, y + BL);
+        doc.text(tx(`Week ${wi + 1} total${sign ? '' : ' | ' + w.days + ' day' + (w.days !== 1 ? 's' : '') + ' worked'}${w.holHours > 0 ? ' + ' + srHrs(w.holHours) + ' holiday pay hrs' : ''}`), M + 3, y + BL);
         const sub = { Hours: srHrs(w.hours), Regular: srHrs(w.reg), OT: srHrs(w.ot), Pay: $fmt(w.pay) };
         cols.forEach(c => { if (sub[c.h] !== undefined) cell(c, sub[c.h], y + BL); });
         doc.setDrawColor(...navy); doc.setLineWidth(0.6); doc.line(M, y + RH, R, y + RH);
         y += RH + 3;
       }
     });
+    if (T.holHours > 0) {
+      ensure(RH * 2, true);
+      doc.setFillColor(255, 244, 214); doc.rect(M, y, UW, RH, 'F');
+      font('bold', FS, navy);
+      doc.text(tx('Holiday pay (paid time, not hours worked - not counted toward overtime)'), M + 3, y + BL);
+      const hs = { Hours: srHrs(T.holHours), Regular: '-', OT: '-', Pay: $fmt(T.holPay) };
+      cols.forEach(c => { if (hs[c.h] !== undefined) cell(c, hs[c.h], y + BL); });
+      y += RH + 2;
+    }
     ensure(20, true);
     doc.setFillColor(...navy); doc.rect(M, y, UW, sign ? 20 : 17, 'F');
     font('bold', sign ? 9.5 : 8.5, [255, 255, 255]);
-    doc.text(tx(sign ? `TOTAL HOURS | ${T.days} day${T.days !== 1 ? 's' : ''} worked | Regular ${srHrs(T.reg)} | Overtime ${srHrs(T.ot)}` : `TOTAL FOR ${meta.range.isPeriod ? 'PAY PERIOD' : meta.range.mode === 'day' ? 'DATE' : 'DATE RANGE'}`), M + 3, y + (sign ? 14 : 12));
+    doc.text(tx((sign ? `TOTAL HOURS | ${T.days} day${T.days !== 1 ? 's' : ''} worked | Regular ${srHrs(T.reg)} | Overtime ${srHrs(T.ot)}` : `TOTAL FOR ${meta.range.isPeriod ? 'PAY PERIOD' : meta.range.mode === 'day' ? 'DATE' : 'DATE RANGE'}`) + (T.holHours > 0 && !sign ? ' | ' + srPaidHoursText(T) : '')), M + 3, y + (sign ? 14 : 12));
     const tot = sign ? { Hours: srHrs(T.hours), Pay: $fmt(T.gross) } : { Hours: srHrs(T.hours), Regular: srHrs(T.reg), OT: srHrs(T.ot), Pay: $fmt(T.gross) };
     cols.forEach(c => { if (tot[c.h] !== undefined) cell(c, tot[c.h], y + (sign ? 14 : 12)); });
     y += sign ? 28 : 23;
@@ -16019,6 +16195,15 @@ function rbFilterStaffByHouse() {
 // such as "Staff removed" still show as a short toast.
 // ──────────────────────────────────────────────────────────
 const HELP_RULES = [
+  // v146 — holiday pay hours in Pay Settings
+  { test: /holiday pay settings are not in the right form|holiday pay must be turned on or off|holiday pay can only be given to/i,
+    title: 'Holiday pay settings were not saved',
+    why: 'The server checks the holiday pay settings before saving: it must be on or off, the hours from more than 0 to 24, and only Full-Time, Part-Time, PRN or Temporary staff can be ticked.',
+    fixes: ['Reload the page so Pay Settings shows what is saved now.', 'Set the holiday pay boxes again under Holidays in Pay Settings and click Save & Apply.', 'If it keeps happening, tell the system administrator; the message above says which part was refused.'] },
+  { test: /holiday pay hours must be/i,
+    title: 'Enter the holiday pay hours',
+    why: 'Holiday pay is paid as a number of hours at the staff member\u2019s base rate. It has to be more than 0 and no more than 24.',
+    fixes: ['In Pay Settings, under Holidays, type the hours in the Holiday pay hours box. Use 8 for a normal holiday.', 'To stop paying holiday pay, untick Pay holiday pay instead of entering 0.', 'Nothing was saved. Fix the box and click Save & Apply again.'] },
   // v144 — ASO's own holidays in Pay Settings
   { test: /holiday line not understood/i,
     title: 'Write each holiday as a date and a name',

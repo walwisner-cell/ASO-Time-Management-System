@@ -834,7 +834,7 @@ function scopeDataForEntryUser(full, user) {
   return {
     PAY_CONFIG: { anchorDate: pc.anchorDate, periodDays: pc.periodDays, otThreshold: pc.otThreshold,
                   mealBreakThresholdHours: pc.mealBreakThresholdHours, otByLocation: pc.otByLocation,
-                  officeBreakMin: pc.officeBreakMin, holidays: pc.holidays, customHolidays: pc.customHolidays, defaultDeductions: [] },
+                  officeBreakMin: pc.officeBreakMin, holidays: pc.holidays, customHolidays: pc.customHolidays, holidayPay: pc.holidayPay, defaultDeductions: [] },
     USERS: [],
     LOCATIONS: full.LOCATIONS.filter(l => locNames.has(l.name))
       .map(l => ({ id: l.id, name: l.name, rate: 0, mult: 1, notes: '', rateHistory: [], maxStaff: 0 })),
@@ -1069,7 +1069,8 @@ function staffExtraTo(s) {
 }
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 // v144 — Pay Settings kept in pay_config.extra_data.
-const PAY_CONFIG_EXTRA_KEYS = ['officeBreakMin', 'holidays', 'customHolidays'];
+const PAY_CONFIG_EXTRA_KEYS = ['officeBreakMin', 'holidays', 'customHolidays', 'holidayPay'];
+const HOLIDAY_PAY_TYPES = ['Full-Time', 'Part-Time', 'PRN', 'Temporary'];
 const HOLIDAY_KEYS = ['newyear', 'mlk', 'presidents', 'memorial', 'juneteenth', 'independence', 'labor', 'columbus', 'veterans', 'thanksgiving', 'christmas'];
 function payConfigExtraFrom(json) {
   let x = {};
@@ -1098,6 +1099,14 @@ function validatePayConfigExtra(pc) {
       if (!h || !ISO_DATE.test(String(h.date || '')) || isNaN(Date.parse(h.date + 'T00:00:00Z')) || typeof h.name !== 'string' || !h.name.trim() || h.name.length > 60)
         return 'Each of ASO\'s own holidays needs a real date and a name of up to 60 characters';
     }
+  }
+  // v146 — holiday pay: { on, hours, types }
+  if (pc.holidayPay !== undefined && pc.holidayPay !== null) {
+    const hp = pc.holidayPay;
+    if (typeof hp !== 'object' || Array.isArray(hp)) return 'Holiday pay settings are not in the right form';
+    if (hp.on !== undefined && typeof hp.on !== 'boolean') return 'Holiday pay must be turned on or off';
+    if (hp.hours !== undefined) { const h = Number(hp.hours); if (!Number.isFinite(h) || h <= 0 || h > 24) return 'Holiday pay hours must be more than 0 and no more than 24'; }
+    if (hp.types !== undefined && (!Array.isArray(hp.types) || hp.types.some(t => !HOLIDAY_PAY_TYPES.includes(t)))) return 'Holiday pay can only be given to Full-Time, Part-Time, PRN or Temporary staff';
   }
   return null;
 }
@@ -1246,7 +1255,8 @@ function authorizeSave(existing, incoming, user) {
     || (incomingPC.otByLocation !== false) !== (existingPC.otByLocation !== false)
     || String(incomingPC.officeBreakMin ?? '') !== String(existingPC.officeBreakMin ?? '')
     || deepChanged(incomingPC.holidays || null, existingPC.holidays || null)
-    || deepChanged(incomingPC.customHolidays || null, existingPC.customHolidays || null);
+    || deepChanged(incomingPC.customHolidays || null, existingPC.customHolidays || null)
+    || deepChanged(incomingPC.holidayPay || null, existingPC.holidayPay || null);
   if (payPeriodFieldsChanged && !canPayConfig)
     return 'Pay period settings can only be changed by an admin account';
 

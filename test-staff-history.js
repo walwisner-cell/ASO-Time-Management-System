@@ -51,6 +51,19 @@ eval(extractFunctions([
   'mrGroupOf', 'mrH', 'mrPct', 'mrChange', 'mrName', 'mrLocalISO', 'mrMin', 'mrClock', 'mrDur', 'mrLateBy', 'mrMerge', 'mrUnion', 'mrCoverage', 'mrLateness', 'mrCoverText', 'mrCoverPlain', 'mrCut', 'mrChartH', 'mrChartV', 'mrCharts', 'mrShortPeriod', 'locShiftStaffDefault', 'locShiftStaff', 'locShiftStaffOn', 'locShiftStaffHistoryWith', 'locHasAllocation', 'mrObservedStaffing', 'mrDow', 'mrStaffingChanges', 'mrChangeText', 'mrStaffing', 'mrPeriodsEnding', 'mrCompliance', 'mrBuildManagementReport'
 ]));
 
+// v146 — holiday pay code (used by srBuildStaffReport and buildPayrollDetailRows)
+{ const _h = require('fs').readFileSync(require('path').join(__dirname, 'ASO_OT_SYSTEM_SQL.html'), 'utf8');
+  const take = (start, endMark) => { const a = _h.indexOf(start); return _h.slice(a, _h.indexOf(endMark, a) + endMark.length); };
+  if (typeof HOLIDAY_LIST === 'undefined') eval(take('const HOLIDAY_LIST = [', '\n];').replace('const HOLIDAY_LIST', 'global.HOLIDAY_LIST'));
+  eval(take('const HOLIDAY_PAY_TYPES', ';').replace('const ', 'global.'));
+  eval(take('const HOLIDAY_PAY_DEFAULT', ';').replace('const ', 'global.'));
+}
+eval(extractFunctions(['holNthDow', 'holLastDow', 'holidayKeysOn', 'holidayName', 'holidayPayConfig', 'holidayPayFor', 'holidayPayReason',
+  'srAddDays', 'srDayName', 'srShortDate', 'shiftPayRate', 'staffLocOn', 'staffRateOn', 'staffHistoryValue', 'getLocRate',
+  'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex']));
+if (typeof todayLocalISO === 'undefined') eval(extractFunctions(['todayLocalISO']));
+
+
 let passed = 0, failed = 0;
 const check = (name, ok) => { if (ok) { passed++; console.log('  ✓ ' + name); } else { failed++; console.log('  ✗ ' + name); } };
 const near = (a, b) => Math.abs(a - b) < 0.005;
@@ -86,7 +99,8 @@ check('a change dated in the future is refused', /future/.test(staffChangeDatePr
 check('a change dated before a change already on the record is refused', /already has a change taking effect 11\/25\/2026/.test(staffChangeDateProblem({ ...st0, locHistory: [{ loc: 'a', effectiveFrom: '2000-01-01' }, { loc: 'b', effectiveFrom: '2026-11-25' }] }, '2026-11-23', true, false)));
 check('a change on the first open day is accepted', staffChangeDateProblem(st0, '2026-11-22', true, false) === '');
 check('no date is refused', /Choose the date/.test(staffChangeDateProblem(st0, '', true, false)));
-check('default date: first day of the current pay period (11/22)', staffDefaultEffective() === '2026-11-22');
+{ const ps = getPeriodForDate(todayLocalISO()).start, want = `${ps.getFullYear()}-${String(ps.getMonth() + 1).padStart(2, '0')}-${String(ps.getDate()).padStart(2, '0')}`;
+  check(`default date: first day of the current pay period (${want})`, staffDefaultEffective() === (want > '2026-11-22' ? want : '2026-11-22')); }
 global.PAYROLL_RECORDS = [];
 check('with nothing confirmed, an older date is accepted', staffChangeDateProblem({ first: 'A', last: 'B' }, '2026-10-01', false, true) === '');
 
