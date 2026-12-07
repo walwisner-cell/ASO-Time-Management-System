@@ -1105,6 +1105,7 @@ function validatePayConfigExtra(pc) {
     const hp = pc.holidayPay;
     if (typeof hp !== 'object' || Array.isArray(hp)) return 'Holiday pay settings are not in the right form';
     if (hp.on !== undefined && typeof hp.on !== 'boolean') return 'Holiday pay must be turned on or off';
+    if (hp.premium !== undefined && typeof hp.premium !== 'boolean') return 'Time and a half on holidays must be turned on or off';
     if (hp.hours !== undefined) { const h = Number(hp.hours); if (!Number.isFinite(h) || h <= 0 || h > 24) return 'Holiday pay hours must be more than 0 and no more than 24'; }
     if (hp.types !== undefined && (!Array.isArray(hp.types) || hp.types.some(t => !HOLIDAY_PAY_TYPES.includes(t)))) return 'Holiday pay can only be given to Full-Time, Part-Time, PRN or Temporary staff';
   }

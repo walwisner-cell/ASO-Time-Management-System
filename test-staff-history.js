@@ -58,7 +58,7 @@ eval(extractFunctions([
   eval(take('const HOLIDAY_PAY_TYPES', ';').replace('const ', 'global.'));
   eval(take('const HOLIDAY_PAY_DEFAULT', ';').replace('const ', 'global.'));
 }
-eval(extractFunctions(['holNthDow', 'holLastDow', 'holidayKeysOn', 'holidayName', 'holidayPayConfig', 'holidayPayFor', 'holidayPayReason',
+eval(extractFunctions(['holNthDow', 'holLastDow', 'holidayKeysOn', 'holidayName', 'holidayPayConfig', 'holidayPayFor', 'holidayPayReason', 'holidayPremiumRate',
   'srAddDays', 'srDayName', 'srShortDate', 'shiftPayRate', 'staffLocOn', 'staffRateOn', 'staffHistoryValue', 'getLocRate',
   'calendarDayDiff', 'periodIndexForDate', 'periodBoundsByIndex']));
 if (typeof todayLocalISO === 'undefined') eval(extractFunctions(['todayLocalISO']));
