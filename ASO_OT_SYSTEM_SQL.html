@@ -2875,7 +2875,7 @@
                     <div class="form-field" style="margin:0;max-width:170px"><label>Holiday pay hours</label><input type="number" id="cfg-holpay-hours" step="0.5" min="0.5" max="24" value="8"></div>
                     <div><div style="font-size:11px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--text3);margin-bottom:6px">Who gets holiday pay</div><div id="cfg-holpay-types" style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px"></div></div>
                   </div>
-                  <div style="font-size:11px;color:var(--text3);margin-top:8px">Holiday pay: on a ticked holiday, an hourly staff member is paid these hours at their base rate if they worked the day before or the day after. Working only the holiday itself does not earn holiday pay. Approved time off does not count as worked. Time and a half: hours worked on the holiday are paid at 1.5 × the rate; overtime hours stay at the overtime rate. Holiday pay is paid time, not hours worked, so it does not count toward overtime. Salary and External staff are not affected.</div>
+                  <div style="font-size:11px;color:var(--text3);margin-top:8px">One benefit per holiday. Worked the holiday: those hours are paid at time and a half (1.5 × the rate) and count toward overtime like any hours worked; an hour that is already overtime stays at the overtime rate. Off on the holiday but worked the day before or the day after: these holiday pay hours at the base rate. Approved time off does not count as worked. Holiday pay is paid time, not hours worked, so it does not count toward overtime. Salaried staff see the holiday on their timesheet; their pay stays their salary. External staff are not affected.</div>
                 </div>
               </div>
               <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
@@ -11447,7 +11447,7 @@ function srDayName(iso) {
 }
 function srShortDate(iso) { return String(iso).slice(5, 7) + '/' + String(iso).slice(8, 10); }
 function srTime(t) { return t ? formatTimeDisplay(String(t).slice(0, 5)) : '—'; }
-function srHrs(n) { return Number(n || 0).toFixed(2); }
+function srHrs(n) { const v = Number(n || 0); return (Math.abs(v) < 0.005 ? 0 : v).toFixed(2); }   // v150 — never "-0.00"
 
 // The workweek is a fixed 7-day block counted from the pay period anchor
 // date, so week 1 and week 2 of a bi-weekly period always line up with it.
@@ -13543,9 +13543,11 @@ function holidayName(iso) {
 }
 // v146–v148 — Holiday pay.
 // On a holiday ticked in Pay Settings:
-//  • Holiday pay: an eligible staff member is paid the holiday pay hours (8 by
-//    default) at their base rate if they worked the calendar day before OR the
-//    day after. Working only the holiday itself does not earn holiday pay.
+//  • One benefit per holiday (v150):
+//    - Worked the holiday: those hours are paid at time and a half (see below)
+//      and count toward overtime like any hours worked. No 8 hours on top.
+//    - Off on the holiday, but worked the calendar day before OR the day after:
+//      the holiday pay hours (8 by default) at the base rate.
 //    Approved time off does not count as worked. Holiday pay is paid time, not
 //    hours worked, so it never counts toward overtime.
 //  • Time and a half: hours worked ON the holiday are paid at 1.5 × the rate
@@ -13575,7 +13577,10 @@ function holidayPayConfig() {
 // Salary and external staff, a staff member not yet hired, and holiday pay
 // turned off give no entries. Pure apart from PAY_CONFIG and today's date.
 function holidayPayFor(st, fromISO, toISO, allShifts, todayISO) {
-  if (!st || (st.payType || 'hourly') !== 'hourly' || !fromISO || !toISO) return [];
+  // v150 — salary staff are included for the hours: their holiday is shown and
+  // counted the same way, but their pay is the fixed salary (pay 0 here).
+  const salaried = !!st && st.payType === 'salary';
+  if (!st || (!salaried && (st.payType || 'hourly') !== 'hourly') || !fromISO || !toISO) return [];
   const cfg = holidayPayConfig();
   if (!cfg.on) return [];
   const today = todayISO || todayLocalISO();
@@ -13590,12 +13595,14 @@ function holidayPayFor(st, fromISO, toISO, allShifts, todayISO) {
     const base = { date: d, name, home, hours: 0, rate: 0, pay: 0 };
     if (!eligible) { out.push({ ...base, status: 'not_eligible', workedOn: worked.has(d), type: type || 'this employment type' }); continue; }
     const before = srAddDays(d, -1), after = srAddDays(d, 1), workedOn = worked.has(d);
+    if (workedOn) { out.push({ ...base, status: 'worked', workedOn, salaried }); continue; }   // v150 — time and a half instead of the 8 hours
     const by = worked.has(before) ? before : worked.has(after) ? after : '';
     if (by) {
       let rate = shiftPayRate(st, home, d);
       if (!(rate > 0)) { const s = (allShifts || []).find(x => x.staff === st.id && x.date === by && x.shiftStatus !== 'rejected'); rate = s ? Number(s.locRate) || 0 : 0; }
+      if (salaried) rate = 0;
       const pay = Math.round(cfg.hours * rate * 100) / 100;
-      out.push({ ...base, status: 'paid', hours: cfg.hours, rate, pay, by, side: by === before ? 'before' : 'after', workedOn });
+      out.push({ ...base, status: 'paid', hours: cfg.hours, rate, pay, by, salaried, side: by === before ? 'before' : 'after', workedOn });
     } else if (after >= today) out.push({ ...base, status: 'pending', after, workedOn });
     else out.push({ ...base, status: workedOn ? 'worked' : 'not_qualified', workedOn });
   }
@@ -13604,8 +13611,10 @@ function holidayPayFor(st, fromISO, toISO, allShifts, todayISO) {
 // Plain words for why holiday pay was or was not paid.
 function holidayPayReason(h) {
   if (!h) return '';
+  // v150 — someone who worked on the holiday itself is described that way.
+  if (h.status === 'paid' && h.workedOn) return 'Worked on the holiday' + (holidayPayConfig().premium && !h.salaried ? ' — hours worked paid at time and a half' : '');
   if (h.status === 'paid') return `Worked the day ${h.side} (${srDayName(h.by)} ${srShortDate(h.by)})`;
-  if (h.status === 'worked') return 'No holiday pay — did not work the day before or the day after';
+  if (h.status === 'worked') return 'Worked on the holiday' + (holidayPayConfig().premium && !h.salaried ? ' — hours worked paid at time and a half' : ' — paid for the hours worked');
   if (h.status === 'pending') return `Holiday pay pending — paid if ${srDayName(h.after)} ${srShortDate(h.after)} is worked`;
   if (h.status === 'not_qualified') return 'No holiday pay — did not work the day before or the day after';
   if (h.status === 'not_eligible') return `No holiday pay — ${h.type} staff are not eligible`;
@@ -13640,7 +13649,7 @@ function srWeekLines(r, w, everyDay) {
       const hpOn = hol ? (r.holidays || []).find(h => h.date === d) : null;
       const prem = dayRows.some(x => x.holPrem > 0) ? ' · hours worked paid at time and a half' : '';
       if (hpOn && hpOn.status === 'paid') lines.push({ kind: 'holiday', date: d, day: srDayName(d), hol: hpOn, text: `Holiday pay — ${hol} · ${holidayPayReason(hpOn)}` });
-      else if (hol) lines.push({ kind: 'holiday', date: d, day: srDayName(d), hol: hpOn || null, text: `Holiday — ${hol} · Worked${prem}${hpOn ? ' · ' + holidayPayReason(hpOn) : ''}` });
+      else if (hol) lines.push({ kind: 'holiday', date: d, day: srDayName(d), hol: hpOn || null, text: `Holiday — ${hol} · Worked${prem}${hpOn && hpOn.status !== 'worked' ? ' · ' + holidayPayReason(hpOn) : ''}` });
       dayRows.forEach(x => { seen.add(x); lines.push({ kind: 'shift', x }); });
     } else {
       // v146 — holiday pay (and a pending one) is always listed, because it is pay.
@@ -13980,7 +13989,7 @@ function srFullSheetHtml(r, opts, meta, n, total) {
     <div class="sr-tiles">
       ${(h => tile(h.label, h.value, h.sub))(srHoursTile(r))}
       ${(x => tile('Regular hours', x.reg, x.regSub) + tile('Overtime hours', x.ot, x.otSub))(srRegOtTiles(r))}
-      ${T.holHours > 0 ? `<div class="sr-tile sr-tile-hol"><div class="sr-tile-l">Holiday pay hours</div><div class="sr-tile-v">${srHrs(T.holHours)}</div><div class="sr-tile-s">${esc(r.holidays.filter(h => h.status === 'paid').map(h => h.name).join(', '))} · not overtime</div></div>` : ''}
+      ${T.holHours > 0 ? `<div class="sr-tile sr-tile-hol"><div class="sr-tile-l">Holiday pay hours</div><div class="sr-tile-v">${srHrs(T.holHours)}</div><div class="sr-tile-s">${r.payType === 'salary' ? 'included in salary · ' : ''}${esc(r.holidays.filter(h => h.status === 'paid').map(h => h.name).join(', '))} · not overtime</div></div>` : ''}
       ${srLeaveOn() ? tile('Approved time off', srHrs(r.leaveHours), 'hours') : ''}
       ${showPay ? tile('Gross pay', $fmt(T.gross), srGrossSub(T)) : ''}
     </div>
@@ -14329,7 +14338,7 @@ function srDownloadPDF() {
       y += 34;
       // ── Summary tiles ──
       const tiles = [(h => [h.label.toUpperCase(), h.value, h.sub])(srHoursTile(r)), ...(x => [['REGULAR HOURS', x.reg, x.regSub], ['OVERTIME HOURS', x.ot, x.otSub]])(srRegOtTiles(r))].concat(srLeaveOn() ? [['APPROVED TIME OFF', srHrs(r.leaveHours), 'hours']] : []);
-      if (T.holHours > 0) tiles.splice(3, 0, ['HOLIDAY PAY HOURS', srHrs(T.holHours), r.holidays.filter(h => h.status === 'paid').map(h => h.name).join(', ') + ' | not overtime', 'hol']);
+      if (T.holHours > 0) tiles.splice(3, 0, ['HOLIDAY PAY HOURS', srHrs(T.holHours), (r.payType === 'salary' ? 'in salary | ' : '') + r.holidays.filter(h => h.status === 'paid').map(h => h.name).join(', ') + ' | not overtime', 'hol']);
       if (showPay) tiles.push(['GROSS PAY', $fmt(T.gross), srGrossSub(T)]);
       const gap = 8, tw = (UW - gap * (tiles.length - 1)) / tiles.length;
       tiles.forEach((t, i) => {
@@ -14377,7 +14386,7 @@ function srDownloadPDF() {
             // v146 — holiday pay: hours and pay in their own columns.
             const h = ln.hol;
             cell(cols[1], 'Holiday', y + BL);
-            doc.text(tx(fit(`${h.name} - worked ${srDayName(h.by)} ${srShortDate(h.by)} (day ${h.side})`, (cols.find(c => c.h === 'Hours').x - cols[2].x) - 6)), cols[2].x + 3, y + BL);
+            doc.text(tx(fit(h.workedOn ? `${h.name} - worked on the holiday` : `${h.name} - worked ${srDayName(h.by)} ${srShortDate(h.by)} (day ${h.side})`, (cols.find(c => c.h === 'Hours').x - cols[2].x) - 6)), cols[2].x + 3, y + BL);
             const hv = { Hours: srHrs(h.hours), Regular: '-', OT: '-', Pay: $fmt(h.pay), 'Entry / notes': 'Holiday pay' };
             cols.forEach(c => { if (hv[c.h] !== undefined) cell(c, hv[c.h], y + BL); });
           } else doc.text(tx(ln.text), cols[2].x + 3, y + BL);
