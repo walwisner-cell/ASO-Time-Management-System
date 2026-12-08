@@ -106,7 +106,7 @@ check('off on the holiday, worked the day before (Wed): 8 hrs × $12 = $96, reas
 const a = one(after)[0];
 check('worked the day after (Fri), Part-Time: paid, reason names Fri 11/27', a.status === 'paid' && near(a.pay, 96) && holidayPayReason(a) === 'Worked the day after (Fri 11/27)');
 const h = one(onDay)[0];
-check('worked ON the holiday (12 hrs): holiday pay is the hours worked, 12 hrs = $144, reason "Worked on the holiday …"', h.status === 'paid' && h.side === 'on' && near(h.hours, 12) && near(h.pay, 144) && holidayPayReason(h) === 'Worked on the holiday — hours worked paid at time and a half');
+check('worked ON the holiday: one day, one pay — time and a half, no holiday pay on top', h.status === 'worked' && h.pay === 0 && holidayPayReason(h) === 'Worked on the holiday — hours worked paid at time and a half');
 { const hs = all.filter(s => s.staff === 'H' && s.date === '2026-11-26')[0];
   check('…but their 12-hour holiday shift is paid at time and a half: 12 × $12 × 1.5 = $216 ($72 extra)', near(hs.shiftPay, 216) && near(hs.holPrem, 72) && near(hs.holPremHrs, 12)); }
 check('a shift on an ordinary day has no time and a half', all.filter(s => s.staff === 'B' && s.date === '2026-11-25')[0].holPrem === 0 && near(all.filter(s => s.staff === 'B' && s.date === '2026-11-25')[0].shiftPay, 96));
@@ -115,7 +115,7 @@ check('every staff type is eligible by default: PRN paid', one(prn)[0].status ==
 check('…Temporary (temp staff) paid', one(temp)[0].status === 'paid');
 { const extra = computeShiftsWithOT().concat([{ id: 'XX', staff: 'B', date: '2026-11-26', location: 'Usene House', start: '06:00', end: '14:00', hours: 8, shiftStatus: 'active', locRate: 12 }]);
   const both = holidayPayFor(before, '2026-11-21', '2026-12-04', extra);
-  check('worked the day before AND the holiday: holiday pay once (8 hrs), not twice', both.length === 1 && both[0].status === 'paid' && both[0].hours === 8 && both[0].side === 'on'); }
+  check('worked the day before AND the holiday: still one pay — time and a half, no 8 hours', both.length === 1 && both[0].status === 'worked' && both[0].hours === 0 && both[0].pay === 0); }
 global.PAY_CONFIG = { ...PAY_CONFIG, holidayPay: { types: ['Full-Time', 'Part-Time'] } };
 check('PRN unticked in Pay Settings: not eligible, and the sheet says so', one(prn)[0].status === 'not_eligible' && holidayPayReason(one(prn)[0]) === 'No holiday pay — PRN staff are not eligible');
 global.PAY_CONFIG = { ...PAY_CONFIG, holidayPay: { types: ['Full-Time'] } };
@@ -198,14 +198,14 @@ check('pending holiday pay: listed even on a short list, and flagged to settle f
 TODAY = '2026-12-07';
 const rh = srBuildStaffReport(onDay, '2026-11-21', '2026-12-04', all);
 const rhl = srWeekLines(rh, rh.weeks[0], false).filter(l => l.date === '2026-11-26' || (l.x && l.x.date === '2026-11-26'));
-check('worked the holiday: a "Holiday pay — Thanksgiving Day · Worked on the holiday …" line (8 hrs), then the shift', rhl.length === 2 && rhl[0].hol && rhl[0].hol.side === 'on' && rhl[0].text === 'Holiday pay — Thanksgiving Day · Worked on the holiday — hours worked paid at time and a half' && rhl[1].kind === 'shift');
-check('…12 hrs at time and a half ($216) + 12 hrs holiday pay ($144): gross $360, hours worked 12, overtime 0', near(rh.totals.hours, 12) && near(rh.totals.holHours, 12) && near(rh.totals.holPrem, 72) && near(rh.totals.gross, 360) && near(rh.totals.ot, 0));
-check('…Gross pay reads "$144.00 reg + $72.00 holiday ½-time + $144.00 holiday + $0.00 OT"', srGrossSub(rh.totals) === '$144.00 reg + $72.00 holiday ½-time + $144.00 holiday + $0.00 OT');
+check('worked the holiday: one line "Holiday — Thanksgiving Day · Worked · hours worked paid at time and a half", then the shift', rhl.length === 2 && rhl[0].text === 'Holiday — Thanksgiving Day · Worked · hours worked paid at time and a half' && rhl[1].kind === 'shift');
+check('…12 hrs at time and a half: gross $216, total hours 12 (no holiday hours), overtime 0', near(rh.totals.hours, 12) && near(rh.totals.holHours, 0) && near(rh.totals.holPrem, 72) && near(rh.totals.gross, 216) && near(rh.totals.ot, 0));
+check('…Gross pay reads "$144.00 reg + $72.00 holiday ½-time + $0.00 OT"; top box "Holiday hours worked 12.00"', srGrossSub(rh.totals) === '$144.00 reg + $72.00 holiday ½-time + $0.00 OT' && near(rh.totals.holWorkedHrs, 12) && rh.totals.holWorkedNames === 'Thanksgiving Day' && srHoursTile(rh).label === 'Total hours worked');
 { const extra = computeShiftsWithOT().concat([]); global.SHIFTS.push(sh('H', '2026-11-25', '06:00', '14:00'));
   const rb = srBuildStaffReport(onDay, '2026-11-21', '2026-12-04', computeShiftsWithOT());
   const lb = srWeekLines(rb, rb.weeks[0], false).filter(l => l.date === '2026-11-26' || (l.x && l.x.date === '2026-11-26'));
-  check('worked the day before AND the holiday: one holiday pay line (the 12 hrs worked that day), then the shift at time and a half', lb.length === 2 && lb[0].hol && lb[0].hol.status === 'paid' && lb[1].x.holPrem > 0 && near(rb.totals.holHours, 12));
-  check('…gross = $96 (Wed) + $216 (12-hour holiday shift × $18) + $144 holiday pay = $456', near(rb.totals.gross, 456));
+  check('worked the day before AND the holiday: no holiday pay line; the holiday shift at time and a half', lb.length === 2 && !(lb[0].hol && lb[0].hol.status === 'paid') && lb[1].x.holPrem > 0 && rb.totals.holHours === 0);
+  check('…gross = $96 (Wed) + $216 (12-hour holiday shift × $18) = $312', near(rb.totals.gross, 312));
   global.SHIFTS.pop(); }
 const rs = srBuildStaffReport(salary, '2026-11-21', '2026-12-04', all);
 check('salary sheet: the holiday is listed (not qualified here), no holiday hours or pay', (rs.holidays || []).length === 1 && !rs.totals.holHours && !rs.totals.holPay);
@@ -230,9 +230,9 @@ console.log('\nPayroll and pay stubs:\n');
 const rows = buildPayrollDetailRows(computeShiftsWithOT()[0].period, '2026-11-21');
 const hb = rows.find(x => x.staffId === 'B' && x.isHoliday);
 check('payroll has a holiday pay row for the qualifying staff member: 8 hrs, $96', hb && near(hb.holHrs, 8) && near(hb.gross, 96) && hb.holNames === 'Thanksgiving Day' && hb.wk1OT === 0 && hb.wk2OT === 0);
-check('holiday pay rows for the holiday itself, the day before, day after, PRN and Temporary', ['H', 'B', 'A', 'P', 'T', 'O'].every(id => rows.some(x => x.isHoliday && x.staffId === id)));
-check('no holiday pay row for neither, salary, Inactive, rejected-only or new-hire staff', !rows.some(x => x.isHoliday && ['N', 'S', 'I', 'R', 'NH'].includes(x.staffId)));
-check('worked the holiday: $216 shift (extra $72 kept for the pay stub) + $144 holiday pay = $360 on payroll', (g => near(g.gross, 216) && near(g.holPrem, 72) && near(g.holPremHrs, 12))(rows.find(x => x.staffId === 'H' && !x.isHoliday)) && near(rows.filter(x => x.staffId === 'H').reduce((t, x) => t + x.gross, 0), 360));
+check('holiday pay rows for staff off on the holiday who worked the day before or after (incl. PRN and Temporary)', ['B', 'A', 'P', 'T', 'O'].every(id => rows.some(x => x.isHoliday && x.staffId === id)));
+check('no holiday pay row for worked-the-holiday, neither, salary, Inactive, rejected-only or new-hire staff', !rows.some(x => x.isHoliday && ['H', 'N', 'S', 'I', 'R', 'NH'].includes(x.staffId)));
+check('worked the holiday: $216 on payroll (time and a half), extra $72 kept for the pay stub', (g => near(g.gross, 216) && near(g.holPrem, 72) && near(g.holPremHrs, 12))(rows.find(x => x.staffId === 'H')) && rows.filter(x => x.staffId === 'H').length === 1);
 const gB = rows.filter(x => x.staffId === 'B').reduce((s, x) => s + x.gross, 0);
 check('the staff member\'s gross on payroll is $480 (same as the timesheet)', near(gB, 480));
 const html = fs.readFileSync(path.join(__dirname, 'ASO_OT_SYSTEM_SQL.html'), 'utf8');
