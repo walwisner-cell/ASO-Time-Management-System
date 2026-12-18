@@ -136,5 +136,7 @@ check('…a union fee or "Health Insurance" stays under deductions', !isTaxLine(
 check('the stub\'s basis of pay comes from this payroll, not today\'s profile', /as paid in this payroll/.test(html));
 check('the stub is shielded from the app\'s own table styles', /\.ps th,\.ps td\{color:#000/.test(html));
 
+check('salaried and external staff: clock-ins are never paid by the hour on top of their own pay row', /staffMember\.payType === 'salary' \|\| staffMember\.payType === 'external'\)\) \{[\s\S]{0,200}return;/.test(html));
+check('…their clock-in hours still show as "Hours worked" on the stub', /hoursWorked: Math\.round\(\(hoursOnly\[s\.id \+ '\|salaryHours'\]/.test(html) && /rows\.reduce\(\(t, r\) => t \+ \(Number\(r\.hoursWorked\) \|\| 0\), 0\)/.test(html));
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -8636,6 +8636,7 @@ function buildPayrollDetailRows(label, periodStart) {
   const shifts = excludeInactiveUnapproved(computeShiftsWithOT().filter(s => s.period === label));
 
   const groups = {};
+  const hoursOnly = {};   // v159 — clock-in hours of salaried / external staff (not paid by the hour)
 
   // Hourly staff: existing shift-based grouping, unchanged. Only runs if
   // there's at least one shift to derive the period's start-of-week
@@ -8645,6 +8646,16 @@ function buildPayrollDetailRows(label, periodStart) {
     const startMs = start.getTime();
     shifts.forEach(s => {
       const staffMember = STAFF.find(x => x.id === s.staff);
+      // v159 — salaried and external staff are paid by their own row below.
+      // Their clock-ins are kept for hours worked, but never paid by the hour
+      // as well (that paid a salaried person's shifts at the house rate AND
+      // the salary).
+      if (staffMember && (staffMember.payType === 'salary' || staffMember.payType === 'external')) {
+        const pt = staffMember.payType;
+        const hk = s.staff + '|' + pt + 'Hours';
+        hoursOnly[hk] = (hoursOnly[hk] || 0) + (s.regHrs || 0) + (s.otHrs || 0);
+        return;
+      }
       const key = s.staff + '|' + s.location;
       if (!groups[key]) {
         groups[key] = {
@@ -8689,6 +8700,7 @@ function buildPayrollDetailRows(label, periodStart) {
       staffId: s.id, name: `${s.last}, ${s.first}`, location: staffLocOn(s, periodStart) || '\u2014',
       rate: null, wk1Reg:0, wk2Reg:0, wk1OT:0, wk2OT:0,
       regPay: isBlocked ? 0 : (s.salaryAmount || 0), otPay: 0, shifts: 0, payType: 'salary',
+      hoursWorked: Math.round((hoursOnly[s.id + '|salaryHours'] || 0) * 100) / 100,   // v159 — for the pay stub only
       inactiveNeedsReview: isBlocked
     };
   });
@@ -9308,8 +9320,9 @@ function payStubData(rec, staffId) {
   const recs = (PAYROLL_RECORDS || []).filter(r => r.finalized && r !== rec && r.periodStart < rec.periodStart && String(r.payDate || r.periodStart).slice(0, 4) === year);
   recs.push(rec);
   const ytdEarn = {}, ytdDed = {}, dedMeta = {};
-  let ytdGross = 0, ytdTax = 0, ytdOther = 0, ytdNet = 0;
+  let ytdGross = 0, ytdTax = 0, ytdOther = 0, ytdNet = 0, ytdSalHrs = 0;
   recs.forEach(r => {
+    (r.rows || []).forEach(x => { if (x.staffId === staffId) ytdSalHrs += Number(x.hoursWorked) || 0; });   // v159
     stubEarningsLines((r.rows || []).filter(x => x.staffId === staffId)).forEach(l => {
       const e = ytdEarn[l.desc] || (ytdEarn[l.desc] = { hours: 0, amount: 0 });
       e.hours += l.hours || 0; e.amount += l.amount;
@@ -9359,8 +9372,8 @@ function payStubData(rec, staffId) {
     statePct: ((emp.deductions || []).find(d => d.type === 'state_pct') || {}).rate,
     localPct: ((emp.deductions || []).find(d => d.type === 'local_pct') || {}).rate,
     address: staffAddressLines(st),
-    hoursThis: earnings.filter(l => /^(Regular|Overtime) /.test(l.desc)).reduce((t, l) => t + (l.hours || 0), 0),
-    hoursYtd: Object.keys(ytdEarn).filter(k => /^(Regular|Overtime) /.test(k)).reduce((t, k) => t + (ytdEarn[k].hours || 0), 0),
+    hoursThis: earnings.filter(l => /^(Regular|Overtime) /.test(l.desc)).reduce((t, l) => t + (l.hours || 0), 0) + rows.reduce((t, r) => t + (Number(r.hoursWorked) || 0), 0),
+    hoursYtd: Object.keys(ytdEarn).filter(k => /^(Regular|Overtime) /.test(k)).reduce((t, k) => t + (ytdEarn[k].hours || 0), 0) + ytdSalHrs,
     otThis: earnings.filter(l => /^Overtime /.test(l.desc)).reduce((t, l) => t + (l.hours || 0), 0),
     otYtd: Object.keys(ytdEarn).filter(k => /^Overtime /.test(k)).reduce((t, k) => t + (ytdEarn[k].hours || 0), 0),
     pto: Number.isFinite(Number(st.ptoBalance)) && Number(st.ptoBalance) > 0 ? Number(st.ptoBalance) : null
