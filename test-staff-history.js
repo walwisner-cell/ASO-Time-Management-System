@@ -95,7 +95,8 @@ global.PAYROLL_RECORDS = [{ periodStart: '2026-10-25', confirmed: true }, { peri
 check('last confirmed period ends 11/21/2026', lastConfirmedPeriodEnd() === '2026-11-21');
 check('a change dated inside a confirmed period is refused, and the message names the first allowed date',
   /after 11\/21\/2026.*Choose 11\/22\/2026 or later/.test(staffChangeDateProblem(st0, '2026-11-15', true, false)));
-check('a change dated in the future is refused', /future/.test(staffChangeDateProblem(st0, '2026-12-10', true, false)));
+const srAddDaysT = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };   // today + n days, so the check never goes stale
+check('a change dated in the future is refused', /future/.test(staffChangeDateProblem(st0, srAddDaysT(todayLocalISO(), 30), true, false)));
 check('a change dated before a change already on the record is refused', /already has a change taking effect 11\/25\/2026/.test(staffChangeDateProblem({ ...st0, locHistory: [{ loc: 'a', effectiveFrom: '2000-01-01' }, { loc: 'b', effectiveFrom: '2026-11-25' }] }, '2026-11-23', true, false)));
 check('a change on the first open day is accepted', staffChangeDateProblem(st0, '2026-11-22', true, false) === '');
 check('no date is refused', /Choose the date/.test(staffChangeDateProblem(st0, '', true, false)));
