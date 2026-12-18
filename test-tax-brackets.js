@@ -15,7 +15,7 @@ function extractFunction() {
     if (html[i] === '{') depth++;
     else if (html[i] === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
   }
-  const constStart = html.lastIndexOf('const FED_TAX_BRACKETS_2026', start);
+  const constStart = html.lastIndexOf('const FED_TAX_BRACKETS_2026 =', start);   // the standard table (v156 added the Step 2 table after it)
   return html.slice(constStart, end);
 }
 

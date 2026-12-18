@@ -2699,6 +2699,7 @@
             <div class="form-field" style="max-width:220px;margin-bottom:16px"><label>Pay Date</label><input type="date" id="pr-pay-date"></div>
             <div id="pr-deductions-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px"></div>
             <button class="btn btn-ghost" style="font-size:12px;padding:7px 14px" onclick="addPrDeductionRow()">➕ Add Tax or Benefit</button>
+            <button class="btn btn-ghost" style="font-size:12px;padding:7px 14px" onclick="loadPaTaxSet('pr')" title="Federal, Social Security, Medicare, PA State, Local, PA UI, pre-tax insurance and retirement">🧾 Use Pennsylvania set</button>
           </div>
 
           <div style="margin-top:20px;display:flex;justify-content:flex-end">
@@ -2939,6 +2940,7 @@
           <div id="cfg-deductions-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px">
             <button class="btn btn-ghost" style="font-size:12px;padding:7px 14px" onclick="addCfgDeductionRow()">➕ Add Tax or Benefit</button>
+            <button class="btn btn-ghost" style="font-size:12px;padding:7px 14px" onclick="loadPaTaxSet('cfg')" title="Federal, Social Security, Medicare, PA State, Local, PA UI, pre-tax insurance and retirement">🧾 Use Pennsylvania set</button>
             <button class="btn btn-success" style="font-size:12px;padding:7px 14px" onclick="saveCfgDeductionDefaults()">💾 Save as Default</button>
           </div>
           <div style="background:rgba(46,138,232,0.07);border:1px solid rgba(46,138,232,0.2);border-radius:10px;padding:14px 18px;margin-bottom:12px;display:flex;gap:10px">
@@ -4144,12 +4146,20 @@
           <option value="hoh">Head of Household</option>
         </select>
       </div>
+      <div class="form-field" style="display:flex;align-items:flex-end"><label style="display:flex;gap:8px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;font-family:inherit;font-size:13px;color:var(--text)"><input type="checkbox" id="staff-edit-w4step2" style="width:auto;height:auto;margin:0"> Step 2 box ticked (multiple jobs — ADP "Higher W/H Table")</label></div>
       <div class="form-field"><label>Step 3: Dependents Credit ($/yr)</label><input type="number" id="staff-edit-w4step3" step="1" min="0" placeholder="0" style="width:100%"></div>
       <div class="form-field"><label>Step 4(a): Other Income ($/yr)</label><input type="number" id="staff-edit-w4step4a" step="1" min="0" placeholder="0" style="width:100%"></div>
       <div class="form-field"><label>Step 4(b): Deductions ($/yr)</label><input type="number" id="staff-edit-w4step4b" step="1" min="0" placeholder="0" style="width:100%"></div>
       <div class="form-field"><label>Step 4(c): Extra Withholding ($/period)</label><input type="number" id="staff-edit-w4step4c" step="1" min="0" placeholder="0" style="width:100%"></div>
     </div>
     <div style="font-size:11px;color:var(--text3);margin-bottom:20px">Only used if "Federal Withholding (2026 Brackets)" is selected as a deduction type on Taxes &amp; Benefits. Leave blank for Step 3/4 fields if not applicable — they default to $0.</div>
+    <div style="font-family:var(--display);font-size:12px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:12px;padding-top:8px;border-top:1px solid var(--border)">Benefits &amp; local tax (for the Pennsylvania set)</div>
+    <div class="form-grid">
+      <div class="form-field"><label>Pre-tax insurance ($ per pay period)</label><input type="number" id="staff-edit-pretaxhealth" step="0.01" min="0" placeholder="0.00" style="width:100%" title="Dental, vision and health premiums taken before tax (Section 125)"></div>
+      <div class="form-field"><label>Retirement (% of gross, pre-tax)</label><input type="number" id="staff-edit-retirepct" step="0.01" min="0" max="100" placeholder="0" style="width:100%" title="401(k)-type retirement; lowers federal tax only"></div>
+      <div class="form-field"><label>Local income tax rate (%)</label><input type="number" id="staff-edit-localtax" step="0.001" min="0" max="10" placeholder="Default from Taxes &amp; Benefits" style="width:100%" title="Earned income tax rate for where this person lives or works; blank uses the default"></div>
+    </div>
+    <div style="font-size:11px;color:var(--text3);margin-bottom:20px">Only used when the matching lines are on the Taxes &amp; Benefits list. Pre-tax insurance lowers federal, Social Security, Medicare, state and local wages; retirement lowers federal wages only.</div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeStaffEditModal()">Cancel</button>
       <button class="btn btn-primary" onclick="saveEditStaff()">💾 Save Changes</button>
@@ -8815,6 +8825,107 @@ let _prDeductionItems = [];
 let _prDedIdCounter = 0;
 function genDedId() { return 'ded' + Date.now() + (_prDedIdCounter++); }
 
+// v155 — Taxes & benefits worked out the way a payroll provider (ADP) does:
+// pre-tax deductions first, then each tax on its own wage base.
+//   Pre-tax insurance (Section 125: health, dental, vision) lowers federal,
+//   Social Security/Medicare, state and local wages.
+//   Pre-tax retirement (401(k)-type) lowers federal wages only.
+// Each amount is rounded to the cent; PA unemployment (UI) is rounded up.
+const DED_TYPES = {
+  percent:       { name: '% of Gross',                                   unit: '%', hint: 'Percent of gross pay' },
+  flat:          { name: 'Flat $ Amount',                                unit: '$', hint: 'Same dollar amount for everyone' },
+  bracket:       { name: 'Federal Withholding (2026 Brackets)',          unit: '',  hint: 'IRS brackets on federal wages (gross minus all pre-tax deductions), using each W-4' },
+  fica_ss:       { name: 'Social Security (% of FICA wages)',            unit: '%', hint: '6.2% of gross minus pre-tax insurance' },
+  fica_med:      { name: 'Medicare (% of FICA wages)',                   unit: '%', hint: '1.45% of gross minus pre-tax insurance' },
+  state_pct:     { name: 'State income tax (% of state wages)',          unit: '%', hint: 'PA 3.07% of gross minus pre-tax insurance (PA taxes retirement)' },
+  local_pct:     { name: 'Local income tax (% of state wages)',          unit: '%', hint: 'Each staff member\u2019s own local rate from their profile; this % if none is set' },
+  ui_pct:        { name: 'PA Unemployment UI (% of gross, rounded up)',  unit: '%', hint: '0.07% of gross, rounded up to the cent' },
+  pretax_health: { name: 'Pre-tax insurance (from staff profile)',       unit: '',  hint: 'Each staff member\u2019s own $ per pay period (dental, vision, health)' },
+  retirement:    { name: 'Pre-tax retirement (from staff profile)',      unit: '',  hint: 'Each staff member\u2019s own % of gross' }
+};
+// The Pennsylvania set, matching the lines on ASO's ADP earnings statements.
+function paTaxSetItems() {
+  return [
+    { id: genDedId(), label: 'Federal Income Tax', type: 'bracket', value: 0 },
+    { id: genDedId(), label: 'Social Security', type: 'fica_ss', value: 6.2 },
+    { id: genDedId(), label: 'Medicare', type: 'fica_med', value: 1.45 },
+    { id: genDedId(), label: 'Pennsylvania State Income Tax', type: 'state_pct', value: 3.07 },
+    { id: genDedId(), label: 'Local Income Tax', type: 'local_pct', value: 1 },
+    { id: genDedId(), label: 'Pennsylvania State UI', type: 'ui_pct', value: 0.07 },
+    { id: genDedId(), label: 'Pre-Tax Insurance', type: 'pretax_health', value: 0 },
+    { id: genDedId(), label: 'Retirement (pre-tax)', type: 'retirement', value: 0 }
+  ];
+}
+function loadPaTaxSet(kind) {
+  if (_dedItems(kind).length && !confirm('Replace the taxes & benefits list with the Pennsylvania set (Federal, Social Security, Medicare, PA State, Local, PA UI, pre-tax insurance and retirement)?')) return;
+  _dedSetItems(kind, paTaxSetItems());
+  renderDeductionsList(kind);
+}
+// Works out every deduction for one employee for one pay period. Pure: uses
+// only its arguments (and the federal tables). Returns the deduction lines and
+// the wage bases used, so pay stubs and tests can show the working.
+// v156 — 2026 limits: Social Security stops at $184,500 of wages in the year;
+// Additional Medicare of 0.9% applies on wages over $200,000 in the year.
+const FICA_2026 = { ssWageBase: 184500, addlMedicareOver: 200000, addlMedicareRate: 0.9 };
+// ytd (optional): { ficaWages } already paid this calendar year before this paycheck.
+function computeEmployeeDeductions(items, gross, staff, payFrequency, ytd) {
+  const r2 = v => Math.round((v + Number.EPSILON) * 100) / 100;
+  const down2 = v => Math.floor(Math.round(v * 1e6) / 1e4) / 100;   // retirement: ADP rounds down
+  const ytdFica = Math.max(0, Number(ytd && ytd.ficaWages) || 0);
+  const up2 = v => Math.ceil(Math.round(v * 1e6) / 1e4) / 100;
+  const prof = staff || {};
+  gross = Number(gross) || 0;
+  let health = 0, retire = 0;
+  const pre = items.map(it => {
+    if (it.type === 'pretax_health') {
+      const a = r2(Math.min(Math.max(0, Number(prof.preTaxHealth) || 0), gross));
+      health += a; return { amount: a, rate: null };
+    }
+    if (it.type === 'retirement') {
+      const pct = Math.max(0, Number(prof.retirePct) || 0);
+      const a = down2(gross * pct / 100);
+      retire += a; return { amount: a, rate: pct || null };
+    }
+    return null;
+  });
+  health = r2(health); retire = r2(retire);
+  const ficaWages = r2(Math.max(0, gross - health));
+  const stateWages = ficaWages;
+  const fedWages = r2(Math.max(0, gross - health - retire));
+  const lines = items.map((it, i) => {
+    const v = Number(it.value) || 0;
+    let amount = 0, rate = null;
+    if (pre[i]) ({ amount, rate } = pre[i]);
+    else if (it.type === 'percent') { amount = r2(gross * v / 100); rate = v; }
+    else if (it.type === 'flat') amount = r2(v);
+    else if (it.type === 'bracket') amount = r2(computeFederalWithholding(fedWages, payFrequency, staff));
+    else if (it.type === 'fica_ss') {
+      // Only the wages up to the year's Social Security wage base are taxed.
+      const room = Math.max(0, FICA_2026.ssWageBase - ytdFica);
+      amount = r2(Math.min(ficaWages, room) * v / 100); rate = v;
+    }
+    else if (it.type === 'fica_med') {
+      // 1.45% on all wages, plus 0.9% on the part of the year's wages over $200,000.
+      const over = Math.max(0, ytdFica + ficaWages - FICA_2026.addlMedicareOver) - Math.max(0, ytdFica - FICA_2026.addlMedicareOver);
+      amount = r2(ficaWages * v / 100 + over * FICA_2026.addlMedicareRate / 100); rate = v;
+    }
+    else if (it.type === 'state_pct') { amount = r2(stateWages * v / 100); rate = v; }
+    else if (it.type === 'local_pct') {
+      const own = Number(prof.localTaxPct);
+      rate = Number.isFinite(own) && own > 0 ? own : v;
+      amount = r2(stateWages * rate / 100);
+    }
+    else if (it.type === 'ui_pct') { amount = up2(gross * v / 100); rate = v; }
+    return { label: it.label, type: it.type, rate, amount };
+  });
+  const totalDeductions = r2(lines.reduce((a, d) => a + d.amount, 0));
+  return { deductions: lines, totalDeductions, net: r2(gross - totalDeductions), wages: { gross: r2(gross), federal: fedWages, fica: ficaWages, state: stateWages, preTaxHealth: health, retirement: retire } };
+}
+// "Label (6.20%)" on pay stubs for any line worked out as a percentage.
+function dedLineLabel(d) {
+  return d.label + (d.rate !== null && d.rate !== undefined && d.type !== 'flat' && d.type !== 'bracket' && d.type !== 'pretax_health' ? ` (${numFmt(d.rate)}%)` : '');
+}
+
 function defaultPrDeductionItems() {
   if (PAY_CONFIG && PAY_CONFIG.defaultDeductions && PAY_CONFIG.defaultDeductions.length) {
     return PAY_CONFIG.defaultDeductions.map(it => ({ ...it, id: genDedId() }));
@@ -8846,13 +8957,11 @@ function renderDeductionsList(kind) {
     <div class="pr-ded-row">
       <input type="text" value="${esc(it.label)}" placeholder="e.g. 401(k), Health Insurance"
         onchange="updateDeductionField('${kind}','${it.id}','label',this.value)">
-      <select onchange="updateDeductionField('${kind}','${it.id}','type',this.value)">
-        <option value="percent" ${it.type==='percent'?'selected':''}>% of Gross</option>
-        <option value="flat" ${it.type==='flat'?'selected':''}>Flat $ Amount</option>
-        <option value="bracket" ${it.type==='bracket'?'selected':''}>Federal Withholding (2026 Brackets)</option>
+      <select onchange="updateDeductionField('${kind}','${it.id}','type',this.value);renderDeductionsList('${kind}')" title="${esc((DED_TYPES[it.type] || {}).hint || '')}">
+        ${Object.entries(DED_TYPES).map(([k, t]) => `<option value="${k}" ${it.type===k?'selected':''}>${esc(t.name)}</option>`).join('')}
       </select>
-      <input type="number" step="0.01" min="0" value="${it.value}"
-        onchange="updateDeductionField('${kind}','${it.id}','value',parseFloat(this.value)||0)">
+      ${(DED_TYPES[it.type] || {}).unit ? `<input type="number" step="0.01" min="0" value="${it.value}" title="${(DED_TYPES[it.type] || {}).unit === '%' ? 'Percent' : 'Dollars'}"
+        onchange="updateDeductionField('${kind}','${it.id}','value',parseFloat(this.value)||0)">` : `<input type="text" disabled value="per staff" title="${esc((DED_TYPES[it.type] || {}).hint || '')}" style="opacity:.6">`}
       <button class="pr-ded-remove" onclick="removeDeductionRow('${kind}','${it.id}')" title="Remove">✕</button>
     </div>
   `).join('');
@@ -8946,6 +9055,44 @@ const FED_TAX_BRACKETS_2026 = {
     [656150, Infinity, 191171.00, 0.37]
   ]
 };
+// v156 — "Form W-4, Step 2, Checkbox, Withholding Rate Schedules" (IRS Pub
+// 15-T 2026), used when the employee ticked Step 2 on a 2020-or-later W-4
+// (ADP calls this the "Higher W/H Table"). Each is the standard schedule's
+// tax brackets at half width, starting at half the 2026 standard deduction
+// (MFJ $32,200, HoH $24,150, Single $16,100), with no Step 1g offset.
+// Checked against the published 2026 HoH and Single checkbox tables.
+const FED_TAX_BRACKETS_2026_STEP2 = {
+  single: [
+    [0, 8050, 0, 0.00],
+    [8050, 14250, 0, 0.10],
+    [14250, 33250, 620.00, 0.12],
+    [33250, 60900, 2900.00, 0.22],
+    [60900, 108937.50, 8983.00, 0.24],
+    [108937.50, 136162.50, 20512.00, 0.32],
+    [136162.50, 328350, 29224.00, 0.35],
+    [328350, Infinity, 96489.63, 0.37]
+  ],
+  mfj: [
+    [0, 16100, 0, 0.00],
+    [16100, 28500, 0, 0.10],
+    [28500, 66500, 1240.00, 0.12],
+    [66500, 121800, 5800.00, 0.22],
+    [121800, 217875, 17966.00, 0.24],
+    [217875, 272325, 41024.00, 0.32],
+    [272325, 400450, 58448.00, 0.35],
+    [400450, Infinity, 103291.75, 0.37]
+  ],
+  hoh: [
+    [0, 12075, 0, 0.00],
+    [12075, 20925, 0, 0.10],
+    [20925, 45800, 885.00, 0.12],
+    [45800, 64925, 3870.00, 0.22],
+    [64925, 112950, 8077.50, 0.24],
+    [112950, 140175, 19603.50, 0.32],
+    [140175, 332375, 28315.50, 0.35],
+    [332375, Infinity, 95585.50, 0.37]
+  ]
+};
 // Standard deduction offset applied in Step 1g of Worksheet 1A when the W-4
 // Step 2 checkbox is NOT checked (the normal case for this app).
 const FED_STD_DEDUCTION_OFFSET_2026 = { single: 8600, mfj: 12900, hoh: 8600 };
@@ -8969,11 +9116,12 @@ function computeFederalWithholding(grossThisPeriod, payFrequency, staff) {
   const annualWage = grossThisPeriod * payPeriods;
   const step4a = (staff && staff.w4Step4a) || 0;
   const step4b = (staff && staff.w4Step4b) || 0;
-  const stdOffset = FED_STD_DEDUCTION_OFFSET_2026[filingStatus];
+  const step2 = !!(staff && staff.w4Step2);   // v156 — Step 2 box ticked: no offset, checkbox schedules
+  const stdOffset = step2 ? 0 : FED_STD_DEDUCTION_OFFSET_2026[filingStatus];
   const adjustedAnnualWage = Math.max(0, (annualWage + step4a) - (step4b + stdOffset));
 
   // Step 2: find the bracket row and compute the tentative annual withholding.
-  const brackets = FED_TAX_BRACKETS_2026[filingStatus];
+  const brackets = (step2 ? FED_TAX_BRACKETS_2026_STEP2 : FED_TAX_BRACKETS_2026)[filingStatus];
   const row = brackets.find(r => adjustedAnnualWage >= r[0] && adjustedAnnualWage < r[1]) || brackets[brackets.length - 1];
   const [rowFloor, , rowBase, rowRate] = row;
   const tentativeAnnual = rowBase + (adjustedAnnualWage - rowFloor) * rowRate;
@@ -8986,6 +9134,20 @@ function computeFederalWithholding(grossThisPeriod, payFrequency, staff) {
   // Step 4: add any flat extra withholding requested in Step 4(c).
   const step4c = (staff && staff.w4Step4c) || 0;
   return Math.max(0, afterCredits + step4c);
+}
+
+// v156 — FICA wages already paid to this person in the calendar year of this
+// pay date, from finalized payroll before this period (older records without
+// the wage split count their gross).
+function ytdFicaWagesFor(staffId, periodStart, payDate) {
+  const year = String(payDate || periodStart || '').slice(0, 4);
+  let ficaWages = 0;
+  (PAYROLL_RECORDS || []).forEach(r => {
+    if (!r.finalized || r.periodStart >= periodStart) return;
+    if (String(r.payDate || r.periodStart).slice(0, 4) !== year) return;
+    (r.employeeRows || []).forEach(e => { if (e.staffId === staffId) ficaWages += (e.wages && Number.isFinite(e.wages.fica)) ? e.wages.fica : (Number(e.gross) || 0); });
+  });
+  return { ficaWages: Math.round(ficaWages * 100) / 100 };
 }
 
 function computeYTDForStaff(staffId, uptoPeriodStart) {
@@ -9090,193 +9252,237 @@ function downloadTableAsPDF(tableSelector, title, subtitle, filename) {
   doc.save(filename);
 }
 
-function generatePayStubPDF(rec, staffId) {
-  const rows = (rec.rows || []).filter(r => r.staffId === staffId);
-  const emp = (rec.employeeRows || []).find(e => e.staffId === staffId);
-  if (!rows.length || !emp) { showToast('No pay stub data available', 'warn'); return; }
+// ── Pay stubs (v156: redesigned as a conventional payroll earnings statement) ──
+const ASO_ADDRESS = ['5104 Township Line Rd', 'Drexel Hill, PA 19026-4502'];
+const TAX_DED_TYPES = ['bracket', 'fica_ss', 'fica_med', 'state_pct', 'local_pct', 'ui_pct'];
 
-  const name = rows[0].name;
-  const ytd = computeYTDForStaff(staffId, rec.periodStart);
-  const payDate = rec.payDate ? new Date(rec.payDate+'T00:00:00').toLocaleDateString() : '\u2014';
-
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'pt', format: 'letter' });
-  const pageW = doc.internal.pageSize.getWidth();
-  const margin = 48;
-  const colRight = pageW - margin;
-  let y = 56;
-
-  const navy = [22, 40, 60], blue = [11, 95, 168], gray = [110, 125, 145], lightRule = [225, 230, 238];
-  const money = v => $fmt(v);
-
-  // ── Header ──
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(...blue);
-  doc.text('American Safety Options, Inc.', margin, y);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...gray);
-  doc.text('EARNINGS STATEMENT', margin, y + 14);
-
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(...navy);
-  doc.text('Pay Stub', colRight, y, { align: 'right' });
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...gray);
-  doc.text('Pay Date: ' + payDate, colRight, y + 14, { align: 'right' });
-
-  y += 28;
-  doc.setDrawColor(...blue); doc.setLineWidth(1.5);
-  doc.line(margin, y, colRight, y);
-  y += 26;
-
-  // ── Employee / period info ──
-  const halfW = (colRight - margin - 16) / 2;
-  [['EMPLOYEE', name], ['PAY PERIOD', rec.periodLabel]].forEach((pair, i) => {
-    const bx = margin + i * (halfW + 16);
-    doc.setFillColor(240, 244, 250);
-    doc.roundedRect(bx, y, halfW, 34, 3, 3, 'F');
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...gray);
-    doc.text(pair[0], bx + 10, y + 13);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...navy);
-    doc.text(pair[1], bx + 10, y + 26);
-  });
-  y += 50;
-
-  // ── Reusable itemized table renderer ──
-  function drawSectionTable(title, headerCols, dataRows, totalLabel, totalValue) {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...navy);
-    doc.text(title, margin, y);
-    y += 10;
-    const colX = [margin, colRight - 210, colRight - 130, colRight - 60];
-    doc.setFillColor(...navy);
-    doc.rect(margin, y, colRight - margin, 16, 'F');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(255, 255, 255);
-    headerCols.forEach((h, i) => doc.text(h, i === 0 ? colX[i] + 6 : colX[i] + 30, y + 11, i === 0 ? {} : { align: 'right' }));
-    y += 16;
-
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-    dataRows.forEach((r, i) => {
-      if (i % 2 === 1) { doc.setFillColor(247, 249, 252); doc.rect(margin, y, colRight - margin, 15, 'F'); }
-      doc.setTextColor(...navy);
-      doc.text(r[0], colX[0] + 6, y + 10.5);
-      for (let c = 1; c < r.length; c++) {
-        doc.text(r[c], colX[c] + 30, y + 10.5, { align: 'right' });
-      }
-      y += 15;
-    });
-    doc.setDrawColor(...lightRule); doc.setLineWidth(0.5);
-    doc.line(margin, y, colRight, y);
-    y += 14;
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...navy);
-    doc.text(totalLabel, colX[0] + 6, y);
-    doc.text(totalValue, colRight - 6, y, { align: 'right' });
-    y += 24;
-  }
-
-  const earningsRows = [];
+// The earnings lines of one employee in one payroll record.
+function stubEarningsLines(rows) {
+  const out = [];
   rows.forEach(r => {
-    const regHrs = r.wk1Reg + r.wk2Reg, otHrs = r.wk1OT + r.wk2OT;
-    if (regHrs > 0) earningsRows.push([`${r.location} \u2014 Regular`, numFmt(regHrs), '$'+numFmt(r.rate), money(r.regPay - (r.holPrem || 0))]);
-    if (r.holPrem > 0) earningsRows.push([`${r.location} \u2014 Holiday time and a half (extra \u00bd)`, numFmt(r.holPremHrs), '$'+numFmt(r.rate*0.5), money(r.holPrem)]);
-    if (otHrs > 0) earningsRows.push([`${r.location} \u2014 Overtime`, numFmt(otHrs), '$'+numFmt(r.rate*1.5), money(r.otPay)]);
-    if (r.holHrs > 0) earningsRows.push([`Holiday pay \u2014 ${r.holNames}`, numFmt(r.holHrs), '$'+numFmt(r.rate), money(r.holPay)]);
+    if (r.payType === 'salary') { out.push({ desc: 'Salary', rate: null, hours: null, amount: r.regPay || r.gross || 0 }); return; }
+    if (r.payType === 'external') { out.push({ desc: `${r.location} \u2014 Payment`, rate: null, hours: null, amount: r.gross || 0 }); return; }
+    const regHrs = (r.wk1Reg || 0) + (r.wk2Reg || 0), otHrs = (r.wk1OT || 0) + (r.wk2OT || 0);
+    if (regHrs > 0) out.push({ desc: `Regular \u2014 ${r.location}`, rate: r.rate, hours: regHrs, amount: (r.regPay || 0) - (r.holPrem || 0) });
+    if (r.holPrem > 0) out.push({ desc: `Holiday premium (\u00bd time) \u2014 ${r.location}`, rate: r.rate * 0.5, hours: r.holPremHrs, amount: r.holPrem });
+    if (otHrs > 0) out.push({ desc: `Overtime \u2014 ${r.location}`, rate: r.rate * 1.5, hours: otHrs, amount: r.otPay || 0 });
+    if (r.holHrs > 0) out.push({ desc: `Holiday pay \u2014 ${r.holNames}`, rate: r.rate, hours: r.holHrs, amount: r.holPay || 0 });
   });
-  drawSectionTable('EARNINGS', ['Description', 'Hours', 'Rate', 'Amount'], earningsRows, 'Gross Pay', money(emp.gross));
-
-  const dedRows = emp.deductions.filter(d => d.amount !== 0)
-    .map(d => [d.label + (d.type === 'percent' ? ` (${numFmt(d.rate)}%)` : ''), '', '', money(d.amount)]);
-  if (!dedRows.length) dedRows.push(['No deductions', '', '', '']);
-  drawSectionTable('TAXES & BENEFITS', ['Description', '', '', 'Amount'], dedRows, 'Total Withheld', money(emp.totalDeductions));
-
-  // ── Net pay banner ──
-  doc.setFillColor(10, 112, 73);
-  doc.roundedRect(margin, y, colRight - margin, 36, 4, 4, 'F');
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(255,255,255);
-  doc.text('NET PAY', margin + 14, y + 22);
-  doc.setFontSize(15);
-  doc.text(money(emp.net), colRight - 14, y + 23, { align: 'right' });
-  y += 54;
-
-  // ── YTD summary ──
-  const ytdW = (colRight - margin - 16) / 3;
-  [['YTD GROSS', money(ytd.gross)], ['YTD TAXES', money(ytd.tax)], ['YTD NET', money(ytd.net)]].forEach((pair, i) => {
-    const bx = margin + i * (ytdW + 8);
-    doc.setFillColor(240, 244, 250);
-    doc.roundedRect(bx, y, ytdW, 34, 3, 3, 'F');
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...gray);
-    doc.text(pair[0], bx + ytdW/2, y + 13, { align: 'center' });
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...navy);
-    doc.text(pair[1], bx + ytdW/2, y + 26, { align: 'center' });
-  });
-
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...gray);
-  doc.text('Generated by the ASO Staff Overtime Management System \u2014 ' + new Date().toLocaleString(), margin, doc.internal.pageSize.getHeight() - 30);
-
-  const safeName = name.replace(/[^a-z0-9]/gi, '_');
-  doc.save(`PayStub_${safeName}_${rec.periodStart}.pdf`);
+  return out;
 }
 
-function buildPayStubHTML(rec, staffId) {
+// Everything a pay stub shows, with year-to-date figures from the finalized
+// payroll of the same calendar year (by pay date) up to and including this one.
+function payStubData(rec, staffId) {
   const rows = (rec.rows || []).filter(r => r.staffId === staffId);
   const emp = (rec.employeeRows || []).find(e => e.staffId === staffId);
   if (!rows.length || !emp) return null;
-  const name = rows[0].name;
-  const ytd = computeYTDForStaff(staffId, rec.periodStart);
-  const payDate = rec.payDate ? new Date(rec.payDate+'T00:00:00').toLocaleDateString() : '\u2014';
-
-  let earningsRows = '';
-  rows.forEach(r => {
-    const regHrs = r.wk1Reg + r.wk2Reg, otHrs = r.wk1OT + r.wk2OT;
-    if (regHrs > 0) earningsRows += `<tr><td>${esc(r.location)} \u2014 Regular</td><td class="mono">${numFmt(regHrs)}</td><td class="mono">$${numFmt(r.rate)}</td><td class="mono">${$fmt(r.regPay - (r.holPrem || 0))}</td></tr>`;
-    if (r.holPrem > 0) earningsRows += `<tr><td>${esc(r.location)} \u2014 Holiday time and a half (extra \u00bd)</td><td class="mono">${numFmt(r.holPremHrs)}</td><td class="mono">$${numFmt(r.rate*0.5)}</td><td class="mono">${$fmt(r.holPrem)}</td></tr>`;
-    if (otHrs > 0)  earningsRows += `<tr><td>${esc(r.location)} \u2014 Overtime</td><td class="mono">${numFmt(otHrs)}</td><td class="mono">$${numFmt(r.rate*1.5)}</td><td class="mono">${$fmt(r.otPay)}</td></tr>`;
-    if (r.holHrs > 0) earningsRows += `<tr><td>Holiday pay \u2014 ${esc(r.holNames)}</td><td class="mono">${numFmt(r.holHrs)}</td><td class="mono">$${numFmt(r.rate)}</td><td class="mono">${$fmt(r.holPay)}</td></tr>`;
+  const st = (STAFF || []).find(s => s.id === staffId) || {};
+  const year = String(rec.payDate || rec.periodStart).slice(0, 4);
+  const recs = (PAYROLL_RECORDS || []).filter(r => r.finalized && r !== rec && r.periodStart < rec.periodStart && String(r.payDate || r.periodStart).slice(0, 4) === year);
+  recs.push(rec);
+  const ytdEarn = {}, ytdDed = {}, dedMeta = {};
+  let ytdGross = 0, ytdTax = 0, ytdOther = 0, ytdNet = 0;
+  recs.forEach(r => {
+    stubEarningsLines((r.rows || []).filter(x => x.staffId === staffId)).forEach(l => {
+      const e = ytdEarn[l.desc] || (ytdEarn[l.desc] = { hours: 0, amount: 0 });
+      e.hours += l.hours || 0; e.amount += l.amount;
+    });
+    const e = (r.employeeRows || []).find(x => x.staffId === staffId);
+    if (!e) return;
+    ytdGross += e.gross || 0; ytdNet += e.net || 0;
+    (e.deductions || []).forEach(d => {
+      const k = d.label + '|' + d.type;
+      ytdDed[k] = (ytdDed[k] || 0) + (d.amount || 0);
+      dedMeta[k] = d;
+      if (TAX_DED_TYPES.includes(d.type)) ytdTax += d.amount || 0; else ytdOther += d.amount || 0;
+    });
   });
+  const earnings = stubEarningsLines(rows).map(l => ({ ...l, ytd: (ytdEarn[l.desc] || {}).amount || 0 }));
+  // Earnings paid earlier in the year that are not on this paycheck still show their YTD.
+  Object.keys(ytdEarn).forEach(k => { if (!earnings.some(l => l.desc === k) && ytdEarn[k].amount) earnings.push({ desc: k, rate: null, hours: null, amount: 0, ytd: ytdEarn[k].amount }); });
+  const cur = {};
+  (emp.deductions || []).forEach(d => { cur[d.label + '|' + d.type] = d; });
+  const dedLines = Object.keys(ytdDed).map(k => ({ d: cur[k] || dedMeta[k], amount: cur[k] ? cur[k].amount : 0, ytd: ytdDed[k] }))
+    .filter(x => x.amount || x.ytd)
+    .map(x => ({ desc: dedLineLabel(x.d), type: x.d.type, amount: x.amount, ytd: x.ytd }));
+  const taxes = dedLines.filter(x => TAX_DED_TYPES.includes(x.type));
+  const others = dedLines.filter(x => !TAX_DED_TYPES.includes(x.type));
+  const sum = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0);
+  const { start, end } = getPeriodForDate(rec.periodStart);
+  const iso = d => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
+  const [last, first] = String(rows[0].name || '').split(',').map(x => x.trim());
+  const fs = { single: 'Single or Married Filing Separately', mfj: 'Married Filing Jointly', hoh: 'Head of Household' }[st.filingStatus] || 'Single or Married Filing Separately';
+  const days = PAY_CONFIG.periodDays;
+  return {
+    name: first ? `${first} ${last}` : rows[0].name, staffId, title: st.title || '', home: st.loc || '',
+    basis: st.payType === 'salary' ? 'Salaried' : st.payType === 'external' ? 'Contract' : 'Hourly',
+    filing: fs + (st.w4Step2 ? ' (Step 2 checked)' : ''),
+    from: iso(start), to: iso(end), payDate: rec.payDate ? formatDateDisplay(rec.payDate) : '\u2014',
+    freq: days === 7 ? 'Weekly' : days === 14 ? 'Bi-weekly' : days <= 16 ? 'Semi-monthly' : 'Monthly',
+    earnings, taxes, others,
+    gross: emp.gross || 0, taxTotal: sum(taxes, 'amount'), otherTotal: sum(others, 'amount'), net: emp.net || 0,
+    ytdGross, ytdTax, ytdOther, ytdNet,
+    wages: emp.wages || null
+  };
+}
 
-  const deductionRows = emp.deductions.filter(d => d.amount !== 0).map(d =>
-    `<tr><td>${esc(d.label)}${d.type==='percent'?` (${numFmt(d.rate)}%)`:''}</td><td></td><td></td><td class="mono">${$fmt(d.amount)}</td></tr>`
-  ).join('') || '<tr><td colspan="4" style="color:#94a3b8">No deductions</td></tr>';
+const PAYSTUB_CSS = `
+  .ps{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:#111;background:#fff;max-width:760px;margin:0 auto 28px;padding:34px 38px 26px;border:1px solid #d4d4d4;font-size:11px;line-height:1.35;font-variant-numeric:tabular-nums}
+  .ps *{box-sizing:border-box}
+  .ps-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
+  .ps-co{display:flex;gap:12px;align-items:flex-start}
+  .ps-co img{width:46px;height:46px}
+  .ps-co-name{font-size:15px;font-weight:700;color:#0b2545;letter-spacing:.1px}
+  .ps-co-addr{color:#444;margin-top:2px}
+  .ps-doc{text-align:right}
+  .ps-doc-title{font-size:16px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#0b2545}
+  .ps-meta{margin-top:6px;border-collapse:collapse;margin-left:auto}
+  .ps-meta td{padding:1px 0 1px 14px;text-align:right;white-space:nowrap}
+  .ps-meta td:first-child{color:#555;text-align:left;padding-left:0}
+  .ps-rule{border:0;border-top:2px solid #0b2545;margin:14px 0 12px}
+  .ps-emp{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:10px;margin-bottom:14px}
+  .ps-emp .l{font-size:9px;color:#555;text-transform:uppercase;letter-spacing:.6px}
+  .ps-emp .v{font-weight:600;margin-top:1px}
+  .ps-emp .name{font-size:14px;font-weight:700}
+  .ps table.ps-t{width:100%;border-collapse:collapse;margin-bottom:12px}
+  .ps-t th{background:#eef1f5;color:#222;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:5px 8px;text-align:right;border-top:1px solid #c9ced6;border-bottom:1px solid #c9ced6}
+  .ps-t th:first-child,.ps-t td:first-child{text-align:left}
+  .ps-t td{padding:4px 8px;text-align:right;border-bottom:1px solid #eceef1}
+  .ps-t tr.tot td{font-weight:700;border-top:1px solid #9aa3ae;border-bottom:none}
+  .ps-t td.mute{color:#8a8f96}
+  .ps-sum{width:100%;border-collapse:collapse;margin-top:6px;border:1px solid #9aa3ae}
+  .ps-sum th{background:#0b2545;color:#fff;font-size:9px;text-transform:uppercase;letter-spacing:.6px;padding:6px 8px;text-align:right;font-weight:700}
+  .ps-sum th:first-child,.ps-sum td:first-child{text-align:left}
+  .ps-sum td{padding:6px 8px;text-align:right;border-top:1px solid #d4d8de}
+  .ps-sum td.net{font-weight:700;font-size:13px}
+  .ps-foot{margin-top:14px;padding-top:8px;border-top:1px solid #d4d4d4;color:#666;font-size:9px;display:flex;justify-content:space-between;gap:12px}
+  @media print{.ps{border:none;page-break-after:always;margin:0 auto;padding:18px 8px}}
+`;
 
-  return `
-    <div class="pay-stub">
-      <div class="pay-stub-header">
-        <div>
-          <div class="pay-stub-org">American Safety Options, Inc.</div>
-          <div class="pay-stub-org-sub">Earnings Statement</div>
-        </div>
-        <div class="pay-stub-title">
-          <div class="pay-stub-title-main">Pay Stub</div>
-          <div class="pay-stub-title-sub">Pay Date: ${payDate}</div>
-        </div>
+function buildPayStubHTML(rec, staffId) {
+  const D = payStubData(rec, staffId);
+  if (!D) return null;
+  const m = v => $fmt(v || 0);
+  const hrs = v => (v === null || v === undefined) ? '' : Number(v).toFixed(2);
+  const rate = v => (v === null || v === undefined) ? '' : '$' + Number(v).toFixed(4).replace(/0{1,2}$/, '');
+  const earnRows = D.earnings.map(l => `<tr><td>${esc(l.desc)}</td><td>${rate(l.rate)}</td><td>${hrs(l.hours)}</td><td>${l.amount ? m(l.amount) : ''}</td><td>${m(l.ytd)}</td></tr>`).join('');
+  const dedTable = (title, lines, total, ytdTotal) => lines.length ? `
+      <table class="ps-t"><thead><tr><th>${title}</th><th style="width:110px">This Period</th><th style="width:110px">Year to Date</th></tr></thead><tbody>
+      ${lines.map(l => `<tr><td>${esc(l.desc)}</td><td>${l.amount ? m(l.amount) : ''}</td><td>${m(l.ytd)}</td></tr>`).join('')}
+      <tr class="tot"><td>Total ${title.toLowerCase()}</td><td>${m(total)}</td><td>${m(ytdTotal)}</td></tr></tbody></table>` : '';
+  return `<style>${PAYSTUB_CSS}</style>
+  <div class="ps">
+    <div class="ps-top">
+      <div class="ps-co">${typeof ASO_LOGO !== 'undefined' ? `<img src="${ASO_LOGO}" alt="">` : ''}
+        <div><div class="ps-co-name">American Safety Options, Inc.</div><div class="ps-co-addr">${ASO_ADDRESS.map(esc).join('<br>')}</div></div>
       </div>
-      <div class="pay-stub-info-grid">
-        <div class="pay-stub-info-box">
-          <div class="pay-stub-info-label">Employee</div>
-          <div class="pay-stub-info-val">${esc(name)}</div>
-        </div>
-        <div class="pay-stub-info-box">
-          <div class="pay-stub-info-label">Pay Period</div>
-          <div class="pay-stub-info-val">${esc(rec.periodLabel)}</div>
-        </div>
+      <div class="ps-doc"><div class="ps-doc-title">Earnings Statement</div>
+        <table class="ps-meta">
+          <tr><td>Pay period</td><td>${D.from} \u2013 ${D.to}</td></tr>
+          <tr><td>Pay date</td><td>${esc(D.payDate)}</td></tr>
+          <tr><td>Pay frequency</td><td>${D.freq}</td></tr>
+          <tr><td>Employee ID</td><td>${esc(D.staffId)}</td></tr>
+        </table>
       </div>
+    </div>
+    <hr class="ps-rule">
+    <div class="ps-emp">
+      <div><div class="l">Employee</div><div class="v name">${esc(D.name)}</div></div>
+      <div><div class="l">Position</div><div class="v">${esc(D.title || '\u2014')}</div></div>
+      <div><div class="l">Location</div><div class="v">${esc(D.home || '\u2014')}</div></div>
+      <div><div class="l">Basis of pay</div><div class="v">${D.basis}</div></div>
+      <div style="grid-column:1 / span 4"><div class="l">Federal filing status</div><div class="v">${esc(D.filing)}</div></div>
+    </div>
+    <table class="ps-t"><thead><tr><th>Earnings</th><th style="width:80px">Rate</th><th style="width:70px">Hours</th><th style="width:110px">This Period</th><th style="width:110px">Year to Date</th></tr></thead>
+      <tbody>${earnRows}<tr class="tot"><td>Gross pay</td><td></td><td></td><td>${m(D.gross)}</td><td>${m(D.ytdGross)}</td></tr></tbody></table>
+    ${dedTable('Taxes', D.taxes, D.taxTotal, D.ytdTax)}
+    ${dedTable('Deductions', D.others, D.otherTotal, D.ytdOther)}
+    <table class="ps-sum"><thead><tr><th></th><th>Gross Pay</th><th>Taxes</th><th>Deductions</th><th>Net Pay</th></tr></thead><tbody>
+      <tr><td>This period</td><td>${m(D.gross)}</td><td>${m(D.taxTotal)}</td><td>${m(D.otherTotal)}</td><td class="net">${m(D.net)}</td></tr>
+      <tr><td>Year to date</td><td>${m(D.ytdGross)}</td><td>${m(D.ytdTax)}</td><td>${m(D.ytdOther)}</td><td>${m(D.ytdNet)}</td></tr>
+    </tbody></table>
+    <div class="ps-foot"><div>Keep this statement for your records. Questions about your pay: ASO Human Resources.</div><div>Statement ${esc(D.staffId)}-${esc(String(rec.periodStart).replace(/-/g, ''))}</div></div>
+  </div>`;
+}
 
-      <div class="stub-section-title">Earnings</div>
-      <table><thead><tr><th>Description</th><th>Hours</th><th>Rate</th><th>Amount</th></tr></thead>
-      <tbody>${earningsRows}</tbody>
-      <tfoot><tr style="font-weight:700"><td colspan="3">Gross Pay</td><td class="mono">${$fmt(emp.gross)}</td></tr></tfoot></table>
-
-      <div class="stub-section-title">Taxes &amp; Benefits</div>
-      <table><thead><tr><th>Description</th><th></th><th></th><th>Amount</th></tr></thead>
-      <tbody>${deductionRows}</tbody>
-      <tfoot><tr style="font-weight:700"><td colspan="3">Total Withheld</td><td class="mono">${$fmt(emp.totalDeductions)}</td></tr></tfoot></table>
-
-      <div class="pay-stub-net-banner">
-        <div class="pay-stub-net-label">NET PAY</div>
-        <div class="pay-stub-net-val">${$fmt(emp.net)}</div>
-      </div>
-
-      <div class="pay-stub-ytd">
-        <div class="pay-stub-ytd-box"><div class="pay-stub-ytd-label">YTD Gross</div><div class="pay-stub-ytd-val">${$fmt(ytd.gross)}</div></div>
-        <div class="pay-stub-ytd-box"><div class="pay-stub-ytd-label">YTD Taxes</div><div class="pay-stub-ytd-val">${$fmt(ytd.tax)}</div></div>
-        <div class="pay-stub-ytd-box"><div class="pay-stub-ytd-label">YTD Net</div><div class="pay-stub-ytd-val">${$fmt(ytd.net)}</div></div>
-      </div>
-    </div>`;
+function generatePayStubPDF(rec, staffId) {
+  const D = payStubData(rec, staffId);
+  if (!D) { showToast('No pay stub data available', 'warn'); return; }
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const M = 46, R = W - M;
+  const NAVY = [11, 37, 69], INK = [17, 17, 17], GRAY = [85, 85, 85], LINE = [201, 206, 214], HEAD = [238, 241, 245], SOFT = [236, 238, 241];
+  const money = v => $fmt(v || 0);
+  const font = (st, size, col) => { doc.setFont('helvetica', st); doc.setFontSize(size); doc.setTextColor(...(col || INK)); };
+  let y = 48;
+  // ── Company and statement header ──
+  let tx = M;
+  try { if (typeof ASO_LOGO !== 'undefined') { doc.addImage(ASO_LOGO, 'PNG', M, y - 6, 40, 40); tx = M + 50; } } catch (e) {}
+  font('bold', 13, NAVY); doc.text('American Safety Options, Inc.', tx, y + 6);
+  font('normal', 8.5, GRAY); doc.text(ASO_ADDRESS[0], tx, y + 18); doc.text(ASO_ADDRESS[1], tx, y + 29);
+  font('bold', 13, NAVY); doc.text('EARNINGS STATEMENT', R, y + 6, { align: 'right' });
+  [['Pay period', `${D.from} \u2013 ${D.to}`], ['Pay date', D.payDate], ['Pay frequency', D.freq], ['Employee ID', D.staffId]].forEach((p, i) => {
+    font('normal', 8.5, GRAY); doc.text(p[0], R - 150, y + 20 + i * 11);
+    font('normal', 8.5, INK); doc.text(String(p[1]), R, y + 20 + i * 11, { align: 'right' });
+  });
+  y += 70;
+  doc.setDrawColor(...NAVY); doc.setLineWidth(1.6); doc.line(M, y, R, y);
+  y += 18;
+  // ── Employee ──
+  const cols = [M, M + 190, M + 330, M + 430];
+  [['EMPLOYEE', D.name], ['POSITION', D.title || '\u2014'], ['LOCATION', D.home || '\u2014'], ['BASIS OF PAY', D.basis]].forEach((p, i) => {
+    font('normal', 7, GRAY); doc.text(p[0], cols[i], y);
+    font('bold', i === 0 ? 11 : 9, INK); doc.text(doc.splitTextToSize(String(p[1]), (cols[i + 1] || R) - cols[i] - 8)[0], cols[i], y + 13);
+  });
+  font('normal', 7, GRAY); doc.text('FEDERAL FILING STATUS', M, y + 30);
+  font('bold', 9, INK); doc.text(D.filing, M, y + 42);
+  y += 60;
+  // ── Tables ──
+  const table = (headers, widths, rows, totalRow) => {
+    const xs = []; let x = R; for (let i = widths.length - 1; i >= 1; i--) { xs[i] = x; x -= widths[i]; } xs[0] = M;
+    doc.setFillColor(...HEAD); doc.rect(M, y, R - M, 15, 'F');
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.6); doc.line(M, y, R, y); doc.line(M, y + 15, R, y + 15);
+    font('bold', 7.5, [34, 34, 34]);
+    headers.forEach((h, i) => doc.text(h.toUpperCase(), i === 0 ? M + 6 : xs[i] - 6, y + 10.5, i === 0 ? {} : { align: 'right' }));
+    y += 15;
+    rows.forEach(r => {
+      if (y > H - 120) { doc.addPage(); y = 50; }
+      font('normal', 8.5, INK);
+      r.forEach((c, i) => { if (c !== '') doc.text(String(c), i === 0 ? M + 6 : xs[i] - 6, y + 10.5, i === 0 ? {} : { align: 'right' }); });
+      y += 14; doc.setDrawColor(...SOFT); doc.setLineWidth(0.5); doc.line(M, y, R, y);
+    });
+    doc.setDrawColor(154, 163, 174); doc.setLineWidth(0.7); doc.line(M, y, R, y);
+    font('bold', 8.5, INK);
+    totalRow.forEach((c, i) => { if (c !== '') doc.text(String(c), i === 0 ? M + 6 : xs[i] - 6, y + 11, i === 0 ? {} : { align: 'right' }); });
+    y += 26;
+  };
+  const rate = v => (v === null || v === undefined) ? '' : '$' + Number(v).toFixed(4).replace(/0{1,2}$/, '');
+  table(['Earnings', 'Rate', 'Hours', 'This Period', 'Year to Date'], [0, 70, 60, 90, 90],
+    D.earnings.map(l => [l.desc, rate(l.rate), l.hours === null || l.hours === undefined ? '' : Number(l.hours).toFixed(2), l.amount ? money(l.amount) : '', money(l.ytd)]),
+    ['Gross pay', '', '', money(D.gross), money(D.ytdGross)]);
+  if (D.taxes.length) table(['Taxes', 'This Period', 'Year to Date'], [0, 90, 90], D.taxes.map(l => [l.desc, l.amount ? money(l.amount) : '', money(l.ytd)]), ['Total taxes', money(D.taxTotal), money(D.ytdTax)]);
+  if (D.others.length) table(['Deductions', 'This Period', 'Year to Date'], [0, 90, 90], D.others.map(l => [l.desc, l.amount ? money(l.amount) : '', money(l.ytd)]), ['Total deductions', money(D.otherTotal), money(D.ytdOther)]);
+  // ── Summary ──
+  if (y > H - 110) { doc.addPage(); y = 50; }
+  const sx = [M, R - 360, R - 270, R - 180, R - 90, R];
+  doc.setFillColor(...NAVY); doc.rect(M, y, R - M, 16, 'F');
+  font('bold', 7.5, [255, 255, 255]);
+  ['', 'GROSS PAY', 'TAXES', 'DEDUCTIONS', 'NET PAY'].forEach((h, i) => { if (h) doc.text(h, sx[i + 1] - 6, y + 11, { align: 'right' }); });
+  y += 16;
+  [['This period', D.gross, D.taxTotal, D.otherTotal, D.net], ['Year to date', D.ytdGross, D.ytdTax, D.ytdOther, D.ytdNet]].forEach((r, j) => {
+    font(j === 0 ? 'bold' : 'normal', 8.5, INK); doc.text(r[0], M + 6, y + 12);
+    r.slice(1).forEach((v, i) => { font(j === 0 && i === 3 ? 'bold' : 'normal', j === 0 && i === 3 ? 11 : 8.5, INK); doc.text(money(v), sx[i + 2] - 6, y + 12, { align: 'right' }); });
+    y += 18; doc.setDrawColor(...LINE); doc.setLineWidth(0.5); doc.line(M, y, R, y);
+  });
+  doc.setDrawColor(154, 163, 174); doc.setLineWidth(0.8); doc.rect(M, y - 52, R - M, 52);
+  // ── Footer ──
+  doc.setDrawColor(212, 212, 212); doc.setLineWidth(0.5); doc.line(M, H - 50, R, H - 50);
+  font('normal', 7, [102, 102, 102]);
+  doc.text('Keep this statement for your records. Questions about your pay: ASO Human Resources.', M, H - 38);
+  doc.text(`Statement ${D.staffId}-${String(rec.periodStart).replace(/-/g, '')}`, R, H - 38, { align: 'right' });
+  doc.save(`Earnings_Statement_${D.name.replace(/[^a-z0-9]+/gi, '_')}_${rec.periodStart}.pdf`);
 }
 
 function renderPayStubPreview() {
@@ -9296,31 +9502,7 @@ function renderPayStubPreview() {
 function openStubPrintWindow(bodyHtml, title) {
   const win = window.open('', '_blank', 'width=820,height=1060');
   if (!win) { showToast('Please allow pop-ups to print pay stubs', 'warn'); return; }
-  win.document.write(`<!DOCTYPE html><html><head><title>${title}</title><meta charset="utf-8"><style>
-    body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;margin:0;padding:24px;color:#1e293b}
-    .pay-stub{background:#f8fafc;border-radius:14px;padding:32px 36px;max-width:720px;margin:0 auto 32px;box-shadow:none;border:1px solid #e2e8f0}
-    .pay-stub-header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1d4ed8;padding-bottom:16px;margin-bottom:20px}
-    .pay-stub-org{font-family:Georgia,serif;font-size:19px;font-weight:700;color:#1d4ed8}
-    .pay-stub-org-sub{font-size:10px;color:#64748b;letter-spacing:1.5px;text-transform:uppercase;margin-top:3px}
-    .pay-stub-title{text-align:right} .pay-stub-title-main{font-size:15px;font-weight:700;color:#1e293b}
-    .pay-stub-title-sub{font-size:11px;color:#64748b;margin-top:2px}
-    .pay-stub-info-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px}
-    .pay-stub-info-box{background:#eef2f9;border-radius:8px;padding:12px 16px}
-    .pay-stub-info-label{font-size:9px;color:#64748b;text-transform:uppercase;letter-spacing:.8px;margin-bottom:4px}
-    .pay-stub-info-val{font-size:13px;color:#1e293b;font-weight:600}
-    .pay-stub table{width:100%;border-collapse:collapse;margin-bottom:16px;font-size:12px}
-    .pay-stub th{text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.6px;color:#64748b;padding:6px 8px;border-bottom:1px solid #cbd5e1}
-    .pay-stub td{padding:7px 8px;border-bottom:1px solid #e2e8f0;color:#1e293b}
-    .stub-section-title{font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#475569;margin:18px 0 8px}
-    .pay-stub-net-banner{display:flex;justify-content:space-between;align-items:center;background:#0A7049;color:#fff;border-radius:10px;padding:16px 22px;margin-top:20px}
-    .pay-stub-net-label{font-weight:700;font-size:13px;letter-spacing:.4px}
-    .pay-stub-net-val{font-weight:800;font-size:22px}
-    .pay-stub-ytd{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
-    .pay-stub-ytd-box{background:#eef2f9;border-radius:8px;padding:10px 14px;text-align:center}
-    .pay-stub-ytd-label{font-size:9px;color:#64748b;text-transform:uppercase;letter-spacing:.6px}
-    .pay-stub-ytd-val{font-size:14px;font-weight:700;color:#1e293b;margin-top:3px}
-    @media print { .pay-stub { page-break-after:always; box-shadow:none; border:none; } }
-  </style></head><body>${bodyHtml}</body></html>`);
+  win.document.write(`<!DOCTYPE html><html><head><title>${title}</title><meta charset="utf-8"><style>body{background:#fff;margin:0;padding:24px}@page{size:letter;margin:0.4in}</style></head><body>${bodyHtml}</body></html>`);
   win.document.close();
   win.focus();
   setTimeout(() => win.print(), 350);
@@ -9381,7 +9563,7 @@ function confirmAndRunPayroll() {
   const pctTotal = items.filter(it=>it.type==='percent').reduce((a,it)=>a+it.value,0);
   if (pctTotal >= 100) { showToast('Combined percentage deductions are 100% or more — check your entries', 'warn'); return; }
 
-  const itemSummary = items.map(it => `${it.label} ${it.type==='percent'?it.value+'%':'$'+it.value}`).join(', ') || 'none';
+  const itemSummary = items.map(it => { const u = (DED_TYPES[it.type] || {}).unit; return `${it.label} ${u === '%' ? it.value + '%' : u === '$' ? '$' + it.value : '(per staff)'}`; }).join(', ') || 'none';
   if (!confirm(`Confirm and run payroll for ${label}?\n\nTaxes & benefits applied: ${itemSummary}\n\nThis locks the period's timesheets. You can unlock it later if corrections are needed.`)) return;
 
   // Aggregate hours/gross by employee (a staff member may have rows at multiple houses)
@@ -9393,16 +9575,9 @@ function confirmAndRunPayroll() {
 
   const payFrequency = PAY_CONFIG.periodDays === 7 ? 'weekly' : PAY_CONFIG.periodDays === 14 ? 'biweekly' : PAY_CONFIG.periodDays <= 16 ? 'semimonthly' : 'monthly';
   const employeeRows = Object.values(byEmployee).map(emp => {
-    let totalDeductions = 0;
     const staffForTax = STAFF.find(s => s.id === emp.staffId);
-    const deductions = items.map(it => {
-      const amount = it.type === 'percent' ? emp.gross * it.value / 100
-                    : it.type === 'bracket' ? computeFederalWithholding(emp.gross, payFrequency, staffForTax)
-                    : it.value;
-      totalDeductions += amount;
-      return { label: it.label, type: it.type, rate: it.value, amount };
-    });
-    return { ...emp, deductions, totalDeductions, net: emp.gross - totalDeductions };
+    const calc = computeEmployeeDeductions(items, emp.gross, staffForTax, payFrequency, ytdFicaWagesFor(emp.staffId, periodStart, payDate));   // v155/v156
+    return { ...emp, deductions: calc.deductions, totalDeductions: calc.totalDeductions, net: calc.net, wages: calc.wages };
   }).sort((a,b) => a.name.localeCompare(b.name));
 
   if (!PAYROLL_RECORDS) PAYROLL_RECORDS = [];
@@ -9880,10 +10055,14 @@ function openEditStaffModal(id) {
   document.getElementById('staff-edit-start').value = s.start;
   document.getElementById('staff-edit-modal-sub').textContent = 'Editing: ' + s.first + ' ' + s.last + ' (' + id + ')';
   document.getElementById('staff-edit-filingstatus').value = s.filingStatus || 'single';
+  document.getElementById('staff-edit-w4step2').checked = s.w4Step2 === true;
   document.getElementById('staff-edit-w4step3').value = s.w4Step3 || '';
   document.getElementById('staff-edit-w4step4a').value = s.w4Step4a || '';
   document.getElementById('staff-edit-w4step4b').value = s.w4Step4b || '';
   document.getElementById('staff-edit-w4step4c').value = s.w4Step4c || '';
+  document.getElementById('staff-edit-pretaxhealth').value = s.preTaxHealth || '';
+  document.getElementById('staff-edit-retirepct').value = s.retirePct || '';
+  document.getElementById('staff-edit-localtax').value = (s.localTaxPct || s.localTaxPct === 0) && s.localTaxPct !== '' ? s.localTaxPct : '';
   document.getElementById('staff-edit-paytype').value = s.payType || 'hourly';
   document.getElementById('staff-edit-salary').value = s.salaryAmount || '';
   onStaffPayTypeChange();
@@ -9969,12 +10148,23 @@ function saveEditStaff() {
   s.start  = document.getElementById('staff-edit-start').value || s.start;
   s.status = document.getElementById('staff-edit-status').value;
   s.filingStatus = document.getElementById('staff-edit-filingstatus').value;
+  if (document.getElementById('staff-edit-w4step2').checked) s.w4Step2 = true; else delete s.w4Step2;   // v156
   s.payType = document.getElementById('staff-edit-paytype').value;
   s.salaryAmount = newSalary;
   s.w4Step3  = parseFloat(document.getElementById('staff-edit-w4step3').value) || 0;
   s.w4Step4a = parseFloat(document.getElementById('staff-edit-w4step4a').value) || 0;
   s.w4Step4b = parseFloat(document.getElementById('staff-edit-w4step4b').value) || 0;
   s.w4Step4c = parseFloat(document.getElementById('staff-edit-w4step4c').value) || 0;
+  // v155 — benefits and local tax
+  const ptH = parseFloat(document.getElementById('staff-edit-pretaxhealth').value) || 0;
+  const rtP = parseFloat(document.getElementById('staff-edit-retirepct').value) || 0;
+  const lcRaw = document.getElementById('staff-edit-localtax').value.trim();
+  if (ptH < 0 || ptH > 100000 || rtP < 0 || rtP > 100 || (lcRaw !== '' && (!(parseFloat(lcRaw) >= 0) || parseFloat(lcRaw) > 10))) {
+    showToast('Benefit amounts are out of range: pre-tax insurance $0 to $100,000, retirement 0 to 100%, local tax 0 to 10%.', 'danger'); return;
+  }
+  if (ptH) s.preTaxHealth = ptH; else delete s.preTaxHealth;
+  if (rtP) s.retirePct = rtP; else delete s.retirePct;
+  if (lcRaw !== '') s.localTaxPct = parseFloat(lcRaw); else delete s.localTaxPct;
 
   const changes = [];
   if (oldLoc !== s.loc) changes.push(`Location: ${oldLoc} → ${s.loc} from ${formatDateDisplay(effFrom)}`);
@@ -16291,6 +16481,11 @@ function rbFilterStaffByHouse() {
 // such as "Staff removed" still show as a short toast.
 // ──────────────────────────────────────────────────────────
 const HELP_RULES = [
+  // v155 — staff benefits and local tax
+  { test: /benefit amounts are out of range|pre-tax insurance and retirement must be|local tax rate must be|W-4 Step 2 setting must be/i,
+    title: 'Check the benefits and local tax boxes',
+    why: 'On the staff profile, pre-tax insurance is dollars per pay period (0 to 100,000), retirement is a percent of gross (0 to 100) and the local income tax rate is a percent (0 to 10).',
+    fixes: ['Open the staff member with ✏️ Edit and scroll to "Benefits & local tax".', 'Type 1 for a 1% local tax, not 0.01. Leave the local tax box empty to use the default on Taxes & Benefits.', 'Nothing was saved. Fix the box and click Save Changes again.'] },
   // v146 — holiday pay hours in Pay Settings
   { test: /holiday pay settings are not in the right form|holiday pay must be turned on or off|holiday pay can only be given to|time and a half on holidays must be turned on or off/i,
     title: 'Holiday pay settings were not saved',

@@ -838,7 +838,7 @@ function scopeDataForEntryUser(full, user) {
     USERS: [],
     LOCATIONS: full.LOCATIONS.filter(l => locNames.has(l.name))
       .map(l => ({ id: l.id, name: l.name, rate: 0, mult: 1, notes: '', rateHistory: [], maxStaff: 0 })),
-    STAFF: myStaff.map(({ rateHistory, filingStatus, w4Step3, w4Step4a, w4Step4b, w4Step4c, ...s }) => ({ ...s, rate: 0, salaryAmount: 0, ptoBalance: 0 })),
+    STAFF: myStaff.map(({ rateHistory, filingStatus, w4Step3, w4Step4a, w4Step4b, w4Step4c, w4Step2, preTaxHealth, retirePct, localTaxPct, ...s }) => ({ ...s, rate: 0, salaryAmount: 0, ptoBalance: 0 })),
     SHIFTS: shifts,
     PENDING_APPROVALS: full.PENDING_APPROVALS.filter(p => ids.has(p.staffId)),
     APPROVED_EXCEPTIONS: full.APPROVED_EXCEPTIONS.filter(a => ids.has(a.staffId)),
@@ -1054,7 +1054,9 @@ function validateLocations(incomingLocations) {
 // v127 — staff fields kept in staff.extra_data. Only these keys are kept, so the
 // column cannot grow with anything else a browser might put on a staff record.
 // v141: tempBreak = for a Temporary staff member, take the unpaid break off their weekday shifts (true / false).
-const STAFF_EXTRA_KEYS = ['filingStatus', 'w4Step3', 'w4Step4a', 'w4Step4b', 'w4Step4c', 'locHistory', 'rateHistory', 'tempBreak'];
+// v155: preTaxHealth ($ per pay period), retirePct (% of gross), localTaxPct (% local income tax).
+const STAFF_EXTRA_KEYS = ['filingStatus', 'w4Step3', 'w4Step4a', 'w4Step4b', 'w4Step4c', 'locHistory', 'rateHistory', 'tempBreak', 'preTaxHealth', 'retirePct', 'localTaxPct', 'w4Step2'];
+// v156: w4Step2 = Form W-4 Step 2 box ticked (true / false).
 function staffExtraFrom(json) {
   let x = {};
   try { x = JSON.parse(json || '{}') || {}; } catch (e) { x = {}; }
@@ -1136,6 +1138,11 @@ function validateStaffHistory(s, displayName) {
     return `${displayName}'s W-4 filing status is not valid`;
   if (s.tempBreak !== undefined && s.tempBreak !== null && typeof s.tempBreak !== 'boolean')
     return `${displayName}'s break setting must be yes or no`;
+  const num = (v, max) => v === undefined || v === null || v === '' || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= max);
+  if (!num(s.preTaxHealth, 100000) || !num(s.retirePct, 100))
+    return `${displayName}'s pre-tax insurance and retirement must be numbers: insurance $0 to $100,000, retirement 0 to 100%`;
+  if (!num(s.localTaxPct, 10)) return `${displayName}'s local tax rate must be a number from 0 to 10%`;
+  if (s.w4Step2 !== undefined && s.w4Step2 !== null && typeof s.w4Step2 !== 'boolean') return `${displayName}'s W-4 Step 2 setting must be yes or no`;
   return null;
 }
 

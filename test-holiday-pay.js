@@ -236,8 +236,8 @@ check('worked the holiday: $216 on payroll (time and a half), extra $72 kept for
 const gB = rows.filter(x => x.staffId === 'B').reduce((s, x) => s + x.gross, 0);
 check('the staff member\'s gross on payroll is $480 (same as the timesheet)', near(gB, 480));
 const html = fs.readFileSync(path.join(__dirname, 'ASO_OT_SYSTEM_SQL.html'), 'utf8');
-check('pay stubs list the time and a half on its own line (screen and PDF)', (html.match(/Holiday time and a half \(extra/g) || []).length === 2);
-check('pay stubs (screen and PDF) list "Holiday pay — <name>"', (html.match(/Holiday pay \\u2014 \$\{(esc\()?r\.holNames/g) || []).length === 2);
+check('pay stubs list the holiday time and a half on its own line (one shared list for screen and PDF)', /desc: `Holiday premium \(\\u00bd time\) \\u2014 \$\{r\.location\}`/.test(html) && /stubEarningsLines\(rows\)/.test(html));
+check('pay stubs (screen and PDF) list "Holiday pay — <name>"', /desc: `Holiday pay \\u2014 \$\{r\.holNames\}`/.test(html));
 check('Pay Settings has the holiday pay switch, hours and who gets it', html.includes('id="cfg-holpay-on"') && html.includes('id="cfg-holpay-hours"') && html.includes('id="cfg-holpay-types"'));
 
 console.log('\nSaved on the server:\n');
