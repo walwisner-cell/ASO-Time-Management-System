@@ -49,8 +49,8 @@ check('Local 1% = $65.42 (ADP $65.42)', near(line(nov, 'local_pct').amount, 65.4
 check('PA UI 0.07% of gross, rounded up = $4.61 (ADP $4.61)', near(line(nov, 'ui_pct').amount, 4.61));
 check('federal is worked out on federal wages with the W-4', near(line(nov, 'bracket').amount, Math.round(computeFederalWithholding(6344.47, 'biweekly', { filingStatus: 'hoh' }) * 100) / 100));
 check('net = gross − every deduction', near(nov.net, 6576.93 - nov.totalDeductions));
-check('pay stub labels show the rate: "Social Security (6.20%)", "Local Income Tax (1.00%)"', dedLineLabel(line(nov, 'fica_ss')) === 'Social Security (6.20%)' && dedLineLabel(line(nov, 'local_pct')) === 'Local Income Tax (1.00%)');
-check('…but not on federal or insurance', dedLineLabel(line(nov, 'bracket')) === 'Federal Income Tax' && dedLineLabel(line(nov, 'pretax_health')) === 'Pre-Tax Insurance');
+check('pay stub lines show the name only, no percentages ("Social Security", "Local Income Tax")', dedLineLabel(line(nov, 'fica_ss')) === 'Social Security' && dedLineLabel(line(nov, 'local_pct')) === 'Local Income Tax' && dedLineLabel(line(nov, 'retirement')) === 'Retirement (pre-tax)');
+check('…an old name with a percentage typed in is cleaned up too ("FICA (7.65%)" → "FICA")', dedLineLabel({ label: 'FICA (7.65%)', type: 'percent', rate: 7.65 }) === 'FICA');
 
 console.log('\nJuly statement (gross $10,576.93, dental + vision $35.16, no retirement yet):\n');
 const jul = computeEmployeeDeductions(set, 10576.93, { filingStatus: 'hoh', preTaxHealth: 35.16, localTaxPct: 1 }, 'biweekly');
@@ -95,14 +95,21 @@ const old = computeEmployeeDeductions([{ label: 'FICA', type: 'percent', value: 
 check('older lists still work the same: 7.65% of gross, federal brackets, flat $', near(old.deductions[0].amount, 76.5) && near(old.deductions[1].amount, Math.round(computeFederalWithholding(1000, 'biweekly', { filingStatus: 'single' }) * 100) / 100) && near(old.deductions[2].amount, 12.5));
 const tiny = computeEmployeeDeductions(set, 20, { preTaxHealth: 35.16 }, 'biweekly');
 check('insurance never takes more than the gross pay', near(line(tiny, 'pretax_health').amount, 20) && tiny.wages.fica === 0);
+{ const ov = computeEmployeeDeductions(set, 6576.93, { preTaxHealth: 35.16, stateTaxOverride: 200.83, localTaxOverride: 65.42 }, 'biweekly');
+  check('State tax override "200.83 Flat" withholds exactly $200.83', near(line(ov, 'state_pct').amount, 200.83));
+  check('Local tax override "65.42 Flat" withholds exactly $65.42', near(line(ov, 'local_pct').amount, 65.42));
+  const no = computeEmployeeDeductions(set, 6576.93, { preTaxHealth: 35.16 }, 'biweekly');
+  check('…with no override the state tax is worked out at 3.07% ($200.83 here too)', near(line(no, 'state_pct').amount, 200.83)); }
 check('all ten deduction types are offered', Object.keys(DED_TYPES).length === 10);
 
 console.log('\nSaved on the server:\n');
 const srv = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
 check('preTaxHealth, retirePct, localTaxPct and w4Step2 are kept with the staff record', /STAFF_EXTRA_KEYS = \[[^\]]*'preTaxHealth', 'retirePct', 'localTaxPct', 'w4Step2'/.test(srv));
 check('…and checked (insurance $0–100,000, retirement 0–100%, local 0–10%)', /local tax rate must be a number from 0 to 10%/.test(srv) && /retirement 0 to 100%/.test(srv));
-check('…and hidden from supervisors who only enter time', /w4Step4c, w4Step2, preTaxHealth, retirePct, localTaxPct, \.\.\.s/.test(srv));
+check('…and hidden from supervisors who only enter time', /w4Step4c, w4Step2, preTaxHealth, retirePct, localTaxPct, [\w, ]*\.\.\.s/.test(srv));
 check('…the Step 2 box must be yes or no', /W-4 Step 2 setting must be yes or no/.test(srv));
+check('state and local tax overrides are kept, checked and hidden from supervisors who only enter time', /'address', 'stateTaxOverride', 'localTaxOverride'\]/.test(srv) && /tax override must be a dollar amount/.test(srv) && /address, stateTaxOverride, localTaxOverride, \.\.\.s/.test(srv));
+check('the mailing address is kept with the staff record, checked, and hidden from supervisors who only enter time', /'w4Step2', 'address'[,\]]/.test(srv) && /mailing address is not in the right form/.test(srv) && /localTaxPct, address, [\w, ]*\.\.\.s/.test(srv));
 
 console.log('\nPay stub (earnings statement) lines:\n');
 eval([fnSrc('stubEarningsLines')].map(x => x.replace(/^function (\w+)/, 'global.$1 = function $1')).join('\n'));
@@ -112,7 +119,22 @@ eval([fnSrc('stubEarningsLines')].map(x => x.replace(/^function (\w+)/, 'global.
   check('holiday premium on its own line: 8 hrs at $9.25 = $74.00', L[1].desc.startsWith('Holiday premium') && near(L[1].rate, 9.25) && near(L[1].amount, 74));
   check('overtime at 1.5 × the rate ($27.75)', L[2].desc === 'Overtime \u2014 Usene House' && near(L[2].rate, 27.75) && near(L[2].amount, 55.5));
   check('salaried staff get a "Salary" line (they had no earnings line before)', L[3].desc === 'Salary' && near(L[3].amount, 6576.93) && L[3].hours === null); }
-check('the statement shows taxes and deductions separately, with year-to-date columns', /<th>\$\{title\}<\/th><th style="width:110px">This Period<\/th><th style="width:110px">Year to Date<\/th>/.test(html) && /dedTable\('Taxes'/.test(html) && /dedTable\('Deductions'/.test(html));
+check('deductions laid out like ADP: "Statutory Deductions" and "Voluntary Deductions", this period negative, year to date plain, pre-tax marked *', /dedRows\('Statutory Deductions'/.test(html) && /dedRows\('Voluntary Deductions'/.test(html) && /ded\('Statutory Deductions'/.test(html) && /l\.amount \? '-' \+ n2\(l\.amount\)/.test(html) && /l\.pretax \? '\*' : ''/.test(html));
+check('…followed by a Net Pay line, on screen and in the PDF', /<td>Net Pay<\/td>/.test(html) && /doc\.text\('Net Pay'/.test(html));
+check('two-column statement: Earnings on the left, "Other Benefits and Information" and "Important Notes" on the right', /Other Benefits and Information/.test(html) && /Important Notes/.test(html) && /ps-cols/.test(html));
+check('tax set-up block like ADP: Taxable Filing Status, Exemptions/Allowances, Tax Override (Federal Addnl, State/Local Flat), masked Social Security Number', /Taxable Filing Status:/.test(html) && /'Higher W\/H Table' : 'Standard'/.test(html) && /Exemptions\/Allowances:/.test(html) && /Tax Override:/.test(html) && /' Addnl'/.test(html) && /' Flat'/.test(html) && /Social Security Number: XXX-XX-XXXX/.test(html));
+eval(fnSrc('staffAddressLines').replace(/^function (\w+)/, 'global.$1 = function $1'));
+check('address lines: "668 Kadar Drive" / "West Chester, PA 19382-8124"', JSON.stringify(staffAddressLines({ address: { street: '668 Kadar Drive', city: 'West Chester', state: 'PA', zip: '19382-8124' } })) === JSON.stringify(['668 Kadar Drive', 'West Chester, PA 19382-8124']));
+check('…no address on file shows just the name', staffAddressLines({}).length === 0 && staffAddressLines({ address: null }).length === 0);
+check('…the name and address print on the stub and the PDF', /D\.address\.map\(esc\)/.test(html) && /\[D\.name, \.\.\.D\.address\]/.test(html));
+check('the staff edit form has Street, City, State and ZIP code', /id="staff-edit-addr-street"/.test(html) && /id="staff-edit-addr-city"/.test(html) && /id="staff-edit-addr-state"/.test(html) && /id="staff-edit-addr-zip"/.test(html));
+check('…a bad state or ZIP is stopped before saving', /address state must be a 2-letter code/.test(html) && /ZIP code must be 5 digits/.test(html));
+
+eval([constSrc('TAX_DED_TYPES'), fnSrc('isTaxLine')].map(x => x.replace(/^const (\w+) =/, 'global.$1 =')).map(x => x.replace(/^function (\w+)/, 'global.$1 = function $1')).join('\n'));
+check('older lists: "FICA", "State Withholding" and "Federal Withholding" count as taxes on the stub', isTaxLine({ label: 'FICA', type: 'percent' }) && isTaxLine({ label: 'State Withholding', type: 'percent' }) && isTaxLine({ label: 'Federal Withholding', type: 'percent' }));
+check('…a union fee or "Health Insurance" stays under deductions', !isTaxLine({ label: 'Union dues', type: 'flat' }) && !isTaxLine({ label: 'Health Insurance', type: 'flat' }) && !isTaxLine({ label: 'Pre-Tax Insurance', type: 'pretax_health' }));
+check('the stub\'s basis of pay comes from this payroll, not today\'s profile', /as paid in this payroll/.test(html));
+check('the stub is shielded from the app\'s own table styles', /\.ps th,\.ps td\{color:#000/.test(html));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

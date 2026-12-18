@@ -4158,8 +4158,17 @@
       <div class="form-field"><label>Pre-tax insurance ($ per pay period)</label><input type="number" id="staff-edit-pretaxhealth" step="0.01" min="0" placeholder="0.00" style="width:100%" title="Dental, vision and health premiums taken before tax (Section 125)"></div>
       <div class="form-field"><label>Retirement (% of gross, pre-tax)</label><input type="number" id="staff-edit-retirepct" step="0.01" min="0" max="100" placeholder="0" style="width:100%" title="401(k)-type retirement; lowers federal tax only"></div>
       <div class="form-field"><label>Local income tax rate (%)</label><input type="number" id="staff-edit-localtax" step="0.001" min="0" max="10" placeholder="Default from Taxes &amp; Benefits" style="width:100%" title="Earned income tax rate for where this person lives or works; blank uses the default"></div>
+      <div class="form-field"><label>State tax override ($ flat per pay period)</label><input type="number" id="staff-edit-stateov" step="0.01" min="0" max="100000" placeholder="None - use 3.07%" style="width:100%" title="ADP Tax Override, State, Flat. Blank means the state tax is worked out at the rate."></div>
+      <div class="form-field"><label>Local tax override ($ flat per pay period)</label><input type="number" id="staff-edit-localov" step="0.01" min="0" max="100000" placeholder="None - use the rate" style="width:100%" title="ADP Tax Override, Local, Flat. Blank means the local tax is worked out at the rate."></div>
     </div>
     <div style="font-size:11px;color:var(--text3);margin-bottom:20px">Only used when the matching lines are on the Taxes &amp; Benefits list. Pre-tax insurance lowers federal, Social Security, Medicare, state and local wages; retirement lowers federal wages only.</div>
+    <div style="font-family:var(--display);font-size:12px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:12px;padding-top:8px;border-top:1px solid var(--border)">Mailing address (printed on pay stubs)</div>
+    <div class="form-grid">
+      <div class="form-field" style="grid-column:1 / -1"><label>Street</label><input type="text" id="staff-edit-addr-street" maxlength="100" placeholder="Street, e.g. 668 Kadar Drive" style="width:100%"></div>
+      <div class="form-field"><label>City</label><input type="text" id="staff-edit-addr-city" maxlength="60" placeholder="West Chester" style="width:100%"></div>
+      <div class="form-field"><label>State</label><input type="text" id="staff-edit-addr-state" maxlength="2" placeholder="PA" style="width:100%;text-transform:uppercase"></div>
+      <div class="form-field"><label>ZIP code</label><input type="text" id="staff-edit-addr-zip" maxlength="10" placeholder="19382-8124" style="width:100%"></div>
+    </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeStaffEditModal()">Cancel</button>
       <button class="btn btn-primary" onclick="saveEditStaff()">💾 Save Changes</button>
@@ -8909,11 +8918,17 @@ function computeEmployeeDeductions(items, gross, staff, payFrequency, ytd) {
       const over = Math.max(0, ytdFica + ficaWages - FICA_2026.addlMedicareOver) - Math.max(0, ytdFica - FICA_2026.addlMedicareOver);
       amount = r2(ficaWages * v / 100 + over * FICA_2026.addlMedicareRate / 100); rate = v;
     }
-    else if (it.type === 'state_pct') { amount = r2(stateWages * v / 100); rate = v; }
+    else if (it.type === 'state_pct') {
+      // v158 — a flat State override on the profile (ADP "Tax Override: State 200.83 Flat") replaces the % for each pay.
+      const ov = Number(prof.stateTaxOverride);
+      if (Number.isFinite(ov) && ov > 0) { amount = r2(Math.min(ov, stateWages)); rate = null; }
+      else { amount = r2(stateWages * v / 100); rate = v; }
+    }
     else if (it.type === 'local_pct') {
+      const ov = Number(prof.localTaxOverride);
       const own = Number(prof.localTaxPct);
-      rate = Number.isFinite(own) && own > 0 ? own : v;
-      amount = r2(stateWages * rate / 100);
+      if (Number.isFinite(ov) && ov > 0) { amount = r2(Math.min(ov, stateWages)); rate = null; }
+      else { rate = Number.isFinite(own) && own > 0 ? own : v; amount = r2(stateWages * rate / 100); }
     }
     else if (it.type === 'ui_pct') { amount = up2(gross * v / 100); rate = v; }
     return { label: it.label, type: it.type, rate, amount };
@@ -8921,9 +8936,11 @@ function computeEmployeeDeductions(items, gross, staff, payFrequency, ytd) {
   const totalDeductions = r2(lines.reduce((a, d) => a + d.amount, 0));
   return { deductions: lines, totalDeductions, net: r2(gross - totalDeductions), wages: { gross: r2(gross), federal: fedWages, fica: ficaWages, state: stateWages, preTaxHealth: health, retirement: retire } };
 }
-// "Label (6.20%)" on pay stubs for any line worked out as a percentage.
+// v157 — the name of a deduction line on pay stubs: the name only, without
+// rates, as payroll statements show it (a "(7.65%)" typed into an old name is
+// taken off too).
 function dedLineLabel(d) {
-  return d.label + (d.rate !== null && d.rate !== undefined && d.type !== 'flat' && d.type !== 'bracket' && d.type !== 'pretax_health' ? ` (${numFmt(d.rate)}%)` : '');
+  return String((d && d.label) || '').replace(/\s*\(\s*\d+(\.\d+)?\s*%\s*\)\s*$/, '').trim();
 }
 
 function defaultPrDeductionItems() {
@@ -9255,6 +9272,15 @@ function downloadTableAsPDF(tableSelector, title, subtitle, filename) {
 // ── Pay stubs (v156: redesigned as a conventional payroll earnings statement) ──
 const ASO_ADDRESS = ['5104 Township Line Rd', 'Drexel Hill, PA 19026-4502'];
 const TAX_DED_TYPES = ['bracket', 'fica_ss', 'fica_med', 'state_pct', 'local_pct', 'ui_pct'];
+// v157 — a line from an older "% of Gross" / "Flat $" list counts as a tax when
+// its name says so (FICA, Social Security, Medicare, federal, state, local, UI,
+// withholding, income tax).
+function isTaxLine(d) {
+  if (!d) return false;
+  if (TAX_DED_TYPES.includes(d.type)) return true;
+  if (d.type === 'pretax_health' || d.type === 'retirement') return false;
+  return /\b(fica|social security|medicare|federal|state|local|withholding|income tax|eit|unemployment|ui|sui|lst)\b/i.test(d.label || '');
+}
 
 // The earnings lines of one employee in one payroll record.
 function stubEarningsLines(rows) {
@@ -9295,7 +9321,7 @@ function payStubData(rec, staffId) {
       const k = d.label + '|' + d.type;
       ytdDed[k] = (ytdDed[k] || 0) + (d.amount || 0);
       dedMeta[k] = d;
-      if (TAX_DED_TYPES.includes(d.type)) ytdTax += d.amount || 0; else ytdOther += d.amount || 0;
+      if (isTaxLine(d)) ytdTax += d.amount || 0; else ytdOther += d.amount || 0;
     });
   });
   const earnings = stubEarningsLines(rows).map(l => ({ ...l, ytd: (ytdEarn[l.desc] || {}).amount || 0 }));
@@ -9305,9 +9331,9 @@ function payStubData(rec, staffId) {
   (emp.deductions || []).forEach(d => { cur[d.label + '|' + d.type] = d; });
   const dedLines = Object.keys(ytdDed).map(k => ({ d: cur[k] || dedMeta[k], amount: cur[k] ? cur[k].amount : 0, ytd: ytdDed[k] }))
     .filter(x => x.amount || x.ytd)
-    .map(x => ({ desc: dedLineLabel(x.d), type: x.d.type, amount: x.amount, ytd: x.ytd }));
-  const taxes = dedLines.filter(x => TAX_DED_TYPES.includes(x.type));
-  const others = dedLines.filter(x => !TAX_DED_TYPES.includes(x.type));
+    .map(x => ({ desc: dedLineLabel(x.d), type: x.d.type, tax: isTaxLine(x.d), pretax: x.d.type === 'pretax_health' || x.d.type === 'retirement', amount: x.amount, ytd: x.ytd }));
+  const taxes = dedLines.filter(x => x.tax);
+  const others = dedLines.filter(x => !x.tax);
   const sum = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0);
   const { start, end } = getPeriodForDate(rec.periodStart);
   const iso = d => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
@@ -9316,92 +9342,145 @@ function payStubData(rec, staffId) {
   const days = PAY_CONFIG.periodDays;
   return {
     name: first ? `${first} ${last}` : rows[0].name, staffId, title: st.title || '', home: st.loc || '',
-    basis: st.payType === 'salary' ? 'Salaried' : st.payType === 'external' ? 'Contract' : 'Hourly',
+    basis: (() => { const t = rows.some(r => r.payType === 'salary') ? 'salary' : rows.some(r => r.payType === 'external') ? 'external' : 'hourly'; return t === 'salary' ? 'Salaried' : t === 'external' ? 'Contract' : 'Hourly'; })(),   // v157 — as paid in this payroll
     filing: fs + (st.w4Step2 ? ' (Step 2 checked)' : ''),
     from: iso(start), to: iso(end), payDate: rec.payDate ? formatDateDisplay(rec.payDate) : '\u2014',
     freq: days === 7 ? 'Weekly' : days === 14 ? 'Bi-weekly' : days <= 16 ? 'Semi-monthly' : 'Monthly',
     earnings, taxes, others,
     gross: emp.gross || 0, taxTotal: sum(taxes, 'amount'), otherTotal: sum(others, 'amount'), net: emp.net || 0,
     ytdGross, ytdTax, ytdOther, ytdNet,
-    wages: emp.wages || null
+    wages: emp.wages || null,
+    // v158 — the ADP-style layout
+    filingShort: { single: 'Single', mfj: 'Married Filing Jointly', hoh: 'Head of Household' }[st.filingStatus] || 'Single',
+    fedTable: st.w4Step2 ? 'Higher W/H Table' : 'Standard',
+    dependents: Number(st.w4Step3) || 0, extraFed: Number(st.w4Step4c) || 0,
+    stateOverride: Number(st.stateTaxOverride) > 0 ? Number(st.stateTaxOverride) : null,
+    localOverride: Number(st.localTaxOverride) > 0 ? Number(st.localTaxOverride) : null,
+    statePct: ((emp.deductions || []).find(d => d.type === 'state_pct') || {}).rate,
+    localPct: ((emp.deductions || []).find(d => d.type === 'local_pct') || {}).rate,
+    address: staffAddressLines(st),
+    hoursThis: earnings.filter(l => /^(Regular|Overtime) /.test(l.desc)).reduce((t, l) => t + (l.hours || 0), 0),
+    hoursYtd: Object.keys(ytdEarn).filter(k => /^(Regular|Overtime) /.test(k)).reduce((t, k) => t + (ytdEarn[k].hours || 0), 0),
+    otThis: earnings.filter(l => /^Overtime /.test(l.desc)).reduce((t, l) => t + (l.hours || 0), 0),
+    otYtd: Object.keys(ytdEarn).filter(k => /^Overtime /.test(k)).reduce((t, k) => t + (ytdEarn[k].hours || 0), 0),
+    pto: Number.isFinite(Number(st.ptoBalance)) && Number(st.ptoBalance) > 0 ? Number(st.ptoBalance) : null
   };
+}
+// v158 — a staff member's mailing address as lines ("668 Kadar Drive",
+// "West Chester, PA 19382-8124"); empty when none is on file.
+function staffAddressLines(st) {
+  const a = (st && st.address && typeof st.address === 'object') ? st.address : {};
+  const line2 = [a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  return [a.street, a.street2, line2].map(x => String(x || '').trim()).filter(Boolean);
 }
 
 const PAYSTUB_CSS = `
-  .ps{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:#111;background:#fff;max-width:760px;margin:0 auto 28px;padding:34px 38px 26px;border:1px solid #d4d4d4;font-size:11px;line-height:1.35;font-variant-numeric:tabular-nums}
+  .ps{font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;color:#000;background:#fff;max-width:800px;margin:0 auto 28px;padding:30px 34px 22px;border:1px solid #cfcfcf;font-size:11px;line-height:1.3}
   .ps *{box-sizing:border-box}
-  .ps-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
-  .ps-co{display:flex;gap:12px;align-items:flex-start}
-  .ps-co img{width:46px;height:46px}
-  .ps-co-name{font-size:15px;font-weight:700;color:#0b2545;letter-spacing:.1px}
-  .ps-co-addr{color:#444;margin-top:2px}
-  .ps-doc{text-align:right}
-  .ps-doc-title{font-size:16px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#0b2545}
-  .ps-meta{margin-top:6px;border-collapse:collapse;margin-left:auto}
-  .ps-meta td{padding:1px 0 1px 14px;text-align:right;white-space:nowrap}
-  .ps-meta td:first-child{color:#555;text-align:left;padding-left:0}
-  .ps-rule{border:0;border-top:2px solid #0b2545;margin:14px 0 12px}
-  .ps-emp{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:10px;margin-bottom:14px}
-  .ps-emp .l{font-size:9px;color:#555;text-transform:uppercase;letter-spacing:.6px}
-  .ps-emp .v{font-weight:600;margin-top:1px}
-  .ps-emp .name{font-size:14px;font-weight:700}
-  .ps table.ps-t{width:100%;border-collapse:collapse;margin-bottom:12px}
-  .ps-t th{background:#eef1f5;color:#222;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:5px 8px;text-align:right;border-top:1px solid #c9ced6;border-bottom:1px solid #c9ced6}
-  .ps-t th:first-child,.ps-t td:first-child{text-align:left}
-  .ps-t td{padding:4px 8px;text-align:right;border-bottom:1px solid #eceef1}
-  .ps-t tr.tot td{font-weight:700;border-top:1px solid #9aa3ae;border-bottom:none}
-  .ps-t td.mute{color:#8a8f96}
-  .ps-sum{width:100%;border-collapse:collapse;margin-top:6px;border:1px solid #9aa3ae}
-  .ps-sum th{background:#0b2545;color:#fff;font-size:9px;text-transform:uppercase;letter-spacing:.6px;padding:6px 8px;text-align:right;font-weight:700}
-  .ps-sum th:first-child,.ps-sum td:first-child{text-align:left}
-  .ps-sum td{padding:6px 8px;text-align:right;border-top:1px solid #d4d8de}
-  .ps-sum td.net{font-weight:700;font-size:13px}
-  .ps-foot{margin-top:14px;padding-top:8px;border-top:1px solid #d4d4d4;color:#666;font-size:9px;display:flex;justify-content:space-between;gap:12px}
-  @media print{.ps{border:none;page-break-after:always;margin:0 auto;padding:18px 8px}}
+  .ps table,.ps thead tr,.ps tbody tr,.ps tbody tr:nth-child(even),.ps tbody tr:hover{background:none;font-size:11px}
+  .ps th,.ps td{color:#000;font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;font-size:11px;letter-spacing:normal;text-transform:none;white-space:nowrap;vertical-align:top;border:0;padding:0;font-weight:400}
+  .ps tbody tr:hover td{color:#000}
+  .ps .num{font-family:"Courier New",Courier,monospace;text-align:right}
+  .ps-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
+  .ps-co{display:flex;gap:10px;align-items:flex-start}
+  .ps-co img{width:44px;height:44px}
+  .ps-co-name{font-size:14px;font-weight:700}
+  .ps-co-addr{margin-top:2px}
+  .ps-title{font-size:22px;font-weight:400;letter-spacing:.2px;margin-bottom:6px}
+  .ps .ps-kv td{padding:0 0 1px 0}
+  .ps .ps-kv td:first-child{padding-right:16px}
+  .ps-taxset{line-height:1.45}
+  .ps-taxgrid{display:flex;gap:36px}
+  .ps .ps-ind{margin-left:16px}
+  .ps .ps-kv.ps-ind td{padding:0}
+  .ps-mid{display:flex;justify-content:space-between;gap:20px;margin:22px 0 16px}
+  .ps-emp{font-size:15px;font-weight:700;line-height:1.35;min-width:250px}
+  .ps-emp .sub{font-size:11px;font-weight:400}
+  .ps-cols{display:grid;grid-template-columns:57% 1fr;gap:26px}
+  .ps .ps-t{width:100%;border-collapse:collapse;margin-bottom:12px}
+  .ps .ps-t th{font-weight:700;text-align:right;padding:0 0 2px 10px;border-bottom:1px solid #000}
+  .ps .ps-t th:first-child{text-align:left;padding-left:0;text-decoration:underline;border-bottom:1px solid #000}
+  .ps .ps-t td{padding:1px 0 1px 10px;text-align:right}
+  .ps .ps-t td:first-child{text-align:left;padding-left:0;white-space:normal}
+  .ps .ps-t tr.gross td{padding-top:5px;border-top:1px solid #000;font-weight:700}
+  .ps .ps-t tr.gross td.num{font-weight:700}
+  .ps .ps-t tr.net td{font-weight:700;font-size:12px;padding:5px 0 5px 10px;border-top:1.5px solid #000;border-bottom:1.5px solid #000}
+  .ps .ps-t tr.net td:first-child{padding-left:0}
+  .ps-note-h{font-weight:700;border-bottom:1px solid #000;margin:10px 0 3px;padding-bottom:2px}
+  .ps-foot{margin-top:18px;padding-top:6px;border-top:1px solid #cfcfcf;color:#555;font-size:9px;display:flex;justify-content:space-between;gap:12px}
+  @media print{.ps{border:none;page-break-after:always;margin:0 auto;padding:14px 6px}}
 `;
 
 function buildPayStubHTML(rec, staffId) {
   const D = payStubData(rec, staffId);
   if (!D) return null;
   const m = v => $fmt(v || 0);
+  const n2 = v => (Number(v) || 0).toFixed(2);
+  const rate = v => (v === null || v === undefined) ? '' : Number(v).toFixed(2);
   const hrs = v => (v === null || v === undefined) ? '' : Number(v).toFixed(2);
-  const rate = v => (v === null || v === undefined) ? '' : '$' + Number(v).toFixed(4).replace(/0{1,2}$/, '');
-  const earnRows = D.earnings.map(l => `<tr><td>${esc(l.desc)}</td><td>${rate(l.rate)}</td><td>${hrs(l.hours)}</td><td>${l.amount ? m(l.amount) : ''}</td><td>${m(l.ytd)}</td></tr>`).join('');
-  const dedTable = (title, lines, total, ytdTotal) => lines.length ? `
-      <table class="ps-t"><thead><tr><th>${title}</th><th style="width:110px">This Period</th><th style="width:110px">Year to Date</th></tr></thead><tbody>
-      ${lines.map(l => `<tr><td>${esc(l.desc)}</td><td>${l.amount ? m(l.amount) : ''}</td><td>${m(l.ytd)}</td></tr>`).join('')}
-      <tr class="tot"><td>Total ${title.toLowerCase()}</td><td>${m(total)}</td><td>${m(ytdTotal)}</td></tr></tbody></table>` : '';
+  const pct = v => (v === null || v === undefined) ? '\u2014' : Number(v).toFixed(2).replace(/\.?0+$/, '') + '%';
+  const earnRows = D.earnings.map(l => `<tr><td>${esc(l.desc)}</td><td class="num">${rate(l.rate)}</td><td class="num">${hrs(l.hours)}</td><td class="num">${l.amount ? n2(l.amount) : ''}</td><td class="num">${n2(l.ytd)}</td></tr>`).join('');
+  const dedRows = (title, lines) => lines.length ? `
+      <table class="ps-t"><thead><tr><th>${title}</th><th>this period</th><th>year to date</th></tr></thead><tbody>
+      ${lines.map(l => `<tr><td>${l.pretax ? '*' : ''}${esc(l.desc)}</td><td class="num" style="width:95px">${l.amount ? '-' + n2(l.amount) : ''}</td><td class="num" style="width:95px">${n2(l.ytd)}</td></tr>`).join('')}</tbody></table>` : '';
+  const other = [['Hours worked', hrs(D.hoursThis), hrs(D.hoursYtd)]];
+  if (D.otThis || D.otYtd) other.push(['Overtime hours', hrs(D.otThis), hrs(D.otYtd)]);
+  if (D.pto !== null) other.push(['Paid time off \u2013 Balance', '', hrs(D.pto)]);
   return `<style>${PAYSTUB_CSS}</style>
   <div class="ps">
-    <div class="ps-top">
+    <div class="ps-head">
       <div class="ps-co">${typeof ASO_LOGO !== 'undefined' ? `<img src="${ASO_LOGO}" alt="">` : ''}
         <div><div class="ps-co-name">American Safety Options, Inc.</div><div class="ps-co-addr">${ASO_ADDRESS.map(esc).join('<br>')}</div></div>
       </div>
-      <div class="ps-doc"><div class="ps-doc-title">Earnings Statement</div>
-        <table class="ps-meta">
-          <tr><td>Pay period</td><td>${D.from} \u2013 ${D.to}</td></tr>
-          <tr><td>Pay date</td><td>${esc(D.payDate)}</td></tr>
-          <tr><td>Pay frequency</td><td>${D.freq}</td></tr>
-          <tr><td>Employee ID</td><td>${esc(D.staffId)}</td></tr>
-        </table>
+      <div>
+        <div class="ps-title">Earnings Statement</div>
+        <table class="ps-kv"><tbody>
+          <tr><td>Period Starting:</td><td>${D.from}</td></tr>
+          <tr><td>Period Ending:</td><td>${D.to}</td></tr>
+          <tr><td>Pay Date:</td><td>${esc(D.payDate)}</td></tr>
+          <tr><td>Employee ID:</td><td>${esc(D.staffId)}</td></tr>
+        </tbody></table>
       </div>
     </div>
-    <hr class="ps-rule">
-    <div class="ps-emp">
-      <div><div class="l">Employee</div><div class="v name">${esc(D.name)}</div></div>
-      <div><div class="l">Position</div><div class="v">${esc(D.title || '\u2014')}</div></div>
-      <div><div class="l">Location</div><div class="v">${esc(D.home || '\u2014')}</div></div>
-      <div><div class="l">Basis of pay</div><div class="v">${D.basis}</div></div>
-      <div style="grid-column:1 / span 4"><div class="l">Federal filing status</div><div class="v">${esc(D.filing)}</div></div>
+    <div class="ps-mid">
+      <div class="ps-taxset">
+        <div>Taxable Filing Status: ${esc(D.filingShort)}</div>
+        <div class="ps-taxgrid">
+          <div><div>Exemptions/Allowances:</div>
+            <table class="ps-kv ps-ind"><tbody>
+              <tr><td>Federal:</td><td>${esc(D.fedTable)}</td></tr>
+              <tr><td>State:</td><td>0</td></tr>
+              <tr><td>Local:</td><td>0</td></tr>
+            </tbody></table></div>
+          <div><div>Tax Override:</div>
+            <table class="ps-kv ps-ind"><tbody>
+              <tr><td>Federal:</td><td>${n2(D.extraFed)} Addnl</td></tr>
+              <tr><td>State:</td><td>${D.stateOverride !== null ? n2(D.stateOverride) + ' Flat' : 'None'}</td></tr>
+              <tr><td>Local:</td><td>${D.localOverride !== null ? n2(D.localOverride) + ' Flat' : 'None'}</td></tr>
+            </tbody></table></div>
+        </div>
+        <div>Social Security Number: XXX-XX-XXXX</div>
+      </div>
+      <div class="ps-emp">${esc(D.name)}${D.address.length ? '<br>' + D.address.map(esc).join('<br>') : ''}
+        <div class="sub">${esc([D.title, D.home].filter(Boolean).join(' \u00b7 '))}</div></div>
     </div>
-    <table class="ps-t"><thead><tr><th>Earnings</th><th style="width:80px">Rate</th><th style="width:70px">Hours</th><th style="width:110px">This Period</th><th style="width:110px">Year to Date</th></tr></thead>
-      <tbody>${earnRows}<tr class="tot"><td>Gross pay</td><td></td><td></td><td>${m(D.gross)}</td><td>${m(D.ytdGross)}</td></tr></tbody></table>
-    ${dedTable('Taxes', D.taxes, D.taxTotal, D.ytdTax)}
-    ${dedTable('Deductions', D.others, D.otherTotal, D.ytdOther)}
-    <table class="ps-sum"><thead><tr><th></th><th>Gross Pay</th><th>Taxes</th><th>Deductions</th><th>Net Pay</th></tr></thead><tbody>
-      <tr><td>This period</td><td>${m(D.gross)}</td><td>${m(D.taxTotal)}</td><td>${m(D.otherTotal)}</td><td class="net">${m(D.net)}</td></tr>
-      <tr><td>Year to date</td><td>${m(D.ytdGross)}</td><td>${m(D.ytdTax)}</td><td>${m(D.ytdOther)}</td><td>${m(D.ytdNet)}</td></tr>
-    </tbody></table>
+    <div class="ps-cols">
+      <div>
+        <table class="ps-t"><thead><tr><th>Earnings</th><th>rate</th><th>hours/units</th><th>this period</th><th>year to date</th></tr></thead>
+          <tbody>${earnRows}<tr class="gross"><td>Gross Pay</td><td></td><td></td><td class="num">${m(D.gross)}</td><td class="num">${m(D.ytdGross)}</td></tr></tbody></table>
+        ${dedRows('Statutory Deductions', D.taxes)}
+        ${dedRows('Voluntary Deductions', D.others)}
+        <table class="ps-t"><tbody><tr class="net"><td>Net Pay</td><td class="num" style="width:95px">${m(D.net)}</td><td style="width:95px"></td></tr></tbody></table>
+      </div>
+      <div>
+        <table class="ps-t"><thead><tr><th>Other Benefits and Information</th><th>this period</th><th>year to date</th></tr></thead><tbody>
+          ${other.map(o => `<tr><td>${esc(o[0])}</td><td class="num">${o[1]}</td><td class="num">${o[2]}</td></tr>`).join('')}
+        </tbody></table>
+        <div class="ps-note-h">Important Notes</div>
+        <div>Basis of pay: ${D.basis}</div>
+        ${D.others.some(l => l.pretax) ? '<div style="margin-top:4px">* Excluded from federal taxable wages.</div>' : ''}
+      </div>
+    </div>
     <div class="ps-foot"><div>Keep this statement for your records. Questions about your pay: ASO Human Resources.</div><div>Statement ${esc(D.staffId)}-${esc(String(rec.periodStart).replace(/-/g, ''))}</div></div>
   </div>`;
 }
@@ -9410,78 +9489,111 @@ function generatePayStubPDF(rec, staffId) {
   const D = payStubData(rec, staffId);
   if (!D) { showToast('No pay stub data available', 'warn'); return; }
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+  const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'landscape' });
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
-  const M = 46, R = W - M;
-  const NAVY = [11, 37, 69], INK = [17, 17, 17], GRAY = [85, 85, 85], LINE = [201, 206, 214], HEAD = [238, 241, 245], SOFT = [236, 238, 241];
+  const M = 40, R = W - M;
+  const n2 = v => (Number(v) || 0).toFixed(2);
   const money = v => $fmt(v || 0);
-  const font = (st, size, col) => { doc.setFont('helvetica', st); doc.setFontSize(size); doc.setTextColor(...(col || INK)); };
-  let y = 48;
-  // ── Company and statement header ──
+  const hrs = v => (v === null || v === undefined) ? '' : Number(v).toFixed(2);
+  const pct = v => (v === null || v === undefined) ? '\u2014' : Number(v).toFixed(2).replace(/\.?0+$/, '') + '%';
+  const sans = (st, size) => { doc.setFont('helvetica', st); doc.setFontSize(size); doc.setTextColor(0, 0, 0); };
+  const mono = (st, size) => { doc.setFont('courier', st); doc.setFontSize(size); doc.setTextColor(0, 0, 0); };
+  // ── Header ──
   let tx = M;
-  try { if (typeof ASO_LOGO !== 'undefined') { doc.addImage(ASO_LOGO, 'PNG', M, y - 6, 40, 40); tx = M + 50; } } catch (e) {}
-  font('bold', 13, NAVY); doc.text('American Safety Options, Inc.', tx, y + 6);
-  font('normal', 8.5, GRAY); doc.text(ASO_ADDRESS[0], tx, y + 18); doc.text(ASO_ADDRESS[1], tx, y + 29);
-  font('bold', 13, NAVY); doc.text('EARNINGS STATEMENT', R, y + 6, { align: 'right' });
-  [['Pay period', `${D.from} \u2013 ${D.to}`], ['Pay date', D.payDate], ['Pay frequency', D.freq], ['Employee ID', D.staffId]].forEach((p, i) => {
-    font('normal', 8.5, GRAY); doc.text(p[0], R - 150, y + 20 + i * 11);
-    font('normal', 8.5, INK); doc.text(String(p[1]), R, y + 20 + i * 11, { align: 'right' });
+  try { if (typeof ASO_LOGO !== 'undefined') { doc.addImage(ASO_LOGO, 'PNG', M, 34, 40, 40); tx = M + 50; } } catch (e) {}
+  sans('bold', 12); doc.text('American Safety Options, Inc.', tx, 46);
+  sans('normal', 10); doc.text(ASO_ADDRESS[0], tx, 60); doc.text(ASO_ADDRESS[1], tx, 73);
+  const RX = W * 0.56;
+  sans('normal', 20); doc.text('Earnings Statement', RX, 52);
+  [['Period Starting:', D.from], ['Period Ending:', D.to], ['Pay Date:', D.payDate], ['Employee ID:', D.staffId]].forEach((p, i) => {
+    sans('normal', 9.5); doc.text(p[0], RX, 72 + i * 12); doc.text(String(p[1]), RX + 100, 72 + i * 12);
   });
-  y += 70;
-  doc.setDrawColor(...NAVY); doc.setLineWidth(1.6); doc.line(M, y, R, y);
-  y += 18;
-  // ── Employee ──
-  const cols = [M, M + 190, M + 330, M + 430];
-  [['EMPLOYEE', D.name], ['POSITION', D.title || '\u2014'], ['LOCATION', D.home || '\u2014'], ['BASIS OF PAY', D.basis]].forEach((p, i) => {
-    font('normal', 7, GRAY); doc.text(p[0], cols[i], y);
-    font('bold', i === 0 ? 11 : 9, INK); doc.text(doc.splitTextToSize(String(p[1]), (cols[i + 1] || R) - cols[i] - 8)[0], cols[i], y + 13);
-  });
-  font('normal', 7, GRAY); doc.text('FEDERAL FILING STATUS', M, y + 30);
-  font('bold', 9, INK); doc.text(D.filing, M, y + 42);
-  y += 60;
-  // ── Tables ──
-  const table = (headers, widths, rows, totalRow) => {
-    const xs = []; let x = R; for (let i = widths.length - 1; i >= 1; i--) { xs[i] = x; x -= widths[i]; } xs[0] = M;
-    doc.setFillColor(...HEAD); doc.rect(M, y, R - M, 15, 'F');
-    doc.setDrawColor(...LINE); doc.setLineWidth(0.6); doc.line(M, y, R, y); doc.line(M, y + 15, R, y + 15);
-    font('bold', 7.5, [34, 34, 34]);
-    headers.forEach((h, i) => doc.text(h.toUpperCase(), i === 0 ? M + 6 : xs[i] - 6, y + 10.5, i === 0 ? {} : { align: 'right' }));
-    y += 15;
-    rows.forEach(r => {
-      if (y > H - 120) { doc.addPage(); y = 50; }
-      font('normal', 8.5, INK);
-      r.forEach((c, i) => { if (c !== '') doc.text(String(c), i === 0 ? M + 6 : xs[i] - 6, y + 10.5, i === 0 ? {} : { align: 'right' }); });
-      y += 14; doc.setDrawColor(...SOFT); doc.setLineWidth(0.5); doc.line(M, y, R, y);
+  // ── Tax set-up (left) and employee (right) ──
+  let y = 140;
+  { const tx0 = M, lh = 11; sans('normal', 9);
+    doc.text('Taxable Filing Status: ' + D.filingShort, tx0, y);
+    doc.text('Exemptions/Allowances:', tx0, y + lh); doc.text('Tax Override:', tx0 + 190, y + lh);
+    [['Federal:', D.fedTable, n2(D.extraFed) + ' Addnl'],
+     ['State:', '0', D.stateOverride !== null ? n2(D.stateOverride) + ' Flat' : 'None'],
+     ['Local:', '0', D.localOverride !== null ? n2(D.localOverride) + ' Flat' : 'None']].forEach((r, i) => {
+      const yy = y + lh * (2 + i);
+      doc.text(r[0], tx0 + 14, yy); doc.text(r[1], tx0 + 62, yy);
+      doc.text(r[0], tx0 + 204, yy); doc.text(r[2], tx0 + 252, yy);
     });
-    doc.setDrawColor(154, 163, 174); doc.setLineWidth(0.7); doc.line(M, y, R, y);
-    font('bold', 8.5, INK);
-    totalRow.forEach((c, i) => { if (c !== '') doc.text(String(c), i === 0 ? M + 6 : xs[i] - 6, y + 11, i === 0 ? {} : { align: 'right' }); });
-    y += 26;
+    doc.text('Social Security Number: XXX-XX-XXXX', tx0, y + lh * 5); }
+  sans('bold', 13);
+  [D.name, ...D.address].forEach((t, i) => doc.text(String(t), RX + 40, y + 2 + i * 15));
+  sans('normal', 9); doc.text([D.title, D.home].filter(Boolean).join(' | '), RX + 40, y + 2 + (1 + D.address.length) * 15);
+  // ── Left column: earnings, deductions, net pay ──
+  y = 232;
+  const L0 = M, L1 = W * 0.6;           // left column edges
+  const lc = { rate: L0 + 200, hours: L0 + 268, cur: L1 - 82, ytd: L1 };
+  const head = (x0, x1, title, cols) => {
+    sans('bold', 9.5); doc.text(title, x0, y);
+    doc.setLineWidth(0.6); doc.setDrawColor(0, 0, 0); doc.line(x0, y + 2, x0 + doc.getTextWidth(title), y + 2);
+    cols.forEach(c => doc.text(c[0], c[1], y, { align: 'right' }));
+    doc.setLineWidth(0.8); doc.line(x0, y + 4, x1, y + 4);
+    y += 15;
   };
-  const rate = v => (v === null || v === undefined) ? '' : '$' + Number(v).toFixed(4).replace(/0{1,2}$/, '');
-  table(['Earnings', 'Rate', 'Hours', 'This Period', 'Year to Date'], [0, 70, 60, 90, 90],
-    D.earnings.map(l => [l.desc, rate(l.rate), l.hours === null || l.hours === undefined ? '' : Number(l.hours).toFixed(2), l.amount ? money(l.amount) : '', money(l.ytd)]),
-    ['Gross pay', '', '', money(D.gross), money(D.ytdGross)]);
-  if (D.taxes.length) table(['Taxes', 'This Period', 'Year to Date'], [0, 90, 90], D.taxes.map(l => [l.desc, l.amount ? money(l.amount) : '', money(l.ytd)]), ['Total taxes', money(D.taxTotal), money(D.ytdTax)]);
-  if (D.others.length) table(['Deductions', 'This Period', 'Year to Date'], [0, 90, 90], D.others.map(l => [l.desc, l.amount ? money(l.amount) : '', money(l.ytd)]), ['Total deductions', money(D.otherTotal), money(D.ytdOther)]);
-  // ── Summary ──
-  if (y > H - 110) { doc.addPage(); y = 50; }
-  const sx = [M, R - 360, R - 270, R - 180, R - 90, R];
-  doc.setFillColor(...NAVY); doc.rect(M, y, R - M, 16, 'F');
-  font('bold', 7.5, [255, 255, 255]);
-  ['', 'GROSS PAY', 'TAXES', 'DEDUCTIONS', 'NET PAY'].forEach((h, i) => { if (h) doc.text(h, sx[i + 1] - 6, y + 11, { align: 'right' }); });
-  y += 16;
-  [['This period', D.gross, D.taxTotal, D.otherTotal, D.net], ['Year to date', D.ytdGross, D.ytdTax, D.ytdOther, D.ytdNet]].forEach((r, j) => {
-    font(j === 0 ? 'bold' : 'normal', 8.5, INK); doc.text(r[0], M + 6, y + 12);
-    r.slice(1).forEach((v, i) => { font(j === 0 && i === 3 ? 'bold' : 'normal', j === 0 && i === 3 ? 11 : 8.5, INK); doc.text(money(v), sx[i + 2] - 6, y + 12, { align: 'right' }); });
-    y += 18; doc.setDrawColor(...LINE); doc.setLineWidth(0.5); doc.line(M, y, R, y);
+  head(L0, L1, 'Earnings', [['rate', lc.rate], ['hours/units', lc.hours], ['this period', lc.cur], ['year to date', lc.ytd]]);
+  D.earnings.forEach(l => {
+    const dl = doc.splitTextToSize(l.desc, 150); sans('normal', 9.5); doc.text(dl, L0, y);
+    mono('normal', 9.5);
+    if (l.rate !== null && l.rate !== undefined) doc.text(n2(l.rate), lc.rate, y, { align: 'right' });
+    if (l.hours !== null && l.hours !== undefined) doc.text(hrs(l.hours), lc.hours, y, { align: 'right' });
+    if (l.amount) doc.text(n2(l.amount), lc.cur, y, { align: 'right' });
+    doc.text(n2(l.ytd), lc.ytd, y, { align: 'right' });
+    y += 12 * dl.length;
   });
-  doc.setDrawColor(154, 163, 174); doc.setLineWidth(0.8); doc.rect(M, y - 52, R - M, 52);
+  doc.setLineWidth(0.8); doc.line(L0 + 90, y - 3, lc.ytd, y - 3);
+  sans('bold', 9.5); doc.text('Gross Pay', L0 + 90, y + 9);
+  mono('bold', 10); doc.text(money(D.gross), lc.cur, y + 9, { align: 'right' });
+  mono('normal', 10); doc.text(money(D.ytdGross), lc.ytd, y + 9, { align: 'right' });
+  doc.line(L0 + 90, y + 14, lc.ytd, y + 14);
+  y += 38;
+  const dedX = { cur: L1 - 82, ytd: L1, start: L0 + 90 };
+  const ded = (title, lines) => {
+    if (!lines.length) return;
+    head(dedX.start, L1, title, [['this period', dedX.cur], ['year to date', dedX.ytd]]);
+    lines.forEach(l => {
+      sans('normal', 9.5); doc.text((l.pretax ? '*' : '') + l.desc, dedX.start, y);
+      mono('normal', 9.5);
+      if (l.amount) doc.text('-' + n2(l.amount), dedX.cur, y, { align: 'right' });
+      doc.text(n2(l.ytd), dedX.ytd, y, { align: 'right' });
+      y += 12;
+    });
+    y += 10;
+  };
+  ded('Statutory Deductions', D.taxes);
+  ded('Voluntary Deductions', D.others);
+  doc.setLineWidth(1); doc.line(dedX.start, y - 4, dedX.ytd, y - 4);
+  sans('bold', 10); doc.text('Net Pay', dedX.start, y + 9);
+  mono('bold', 10.5); doc.text(money(D.net), dedX.cur, y + 9, { align: 'right' });
+  doc.line(dedX.start, y + 15, dedX.ytd, y + 15);
+  // ── Right column: other information and notes ──
+  let ry = 232;
+  const R0 = W * 0.625, rc = { cur: R - 62, ytd: R };
+  const yy = y; y = ry;
+  head(R0, R, 'Other Benefits and Information', [['this period', rc.cur], ['year to date', rc.ytd]]);
+  const other = [['Hours worked', hrs(D.hoursThis), hrs(D.hoursYtd)]];
+  if (D.otThis || D.otYtd) other.push(['Overtime hours', hrs(D.otThis), hrs(D.otYtd)]);
+  if (D.pto !== null) other.push(['Paid time off - Balance', '', hrs(D.pto)]);
+  other.forEach(o => {
+    sans('normal', 9.5); doc.text(o[0], R0, y);
+    mono('normal', 9.5); if (o[1]) doc.text(o[1], rc.cur, y, { align: 'right' }); doc.text(o[2], rc.ytd, y, { align: 'right' });
+    y += 12;
+  });
+  y += 12;
+  sans('bold', 9.5); doc.text('Important Notes', R0, y);
+  doc.setLineWidth(0.8); doc.line(R0, y + 4, R, y + 4);
+  sans('normal', 9.5); doc.text('Basis of pay: ' + D.basis, R0, y + 16);
+  if (D.others.some(l => l.pretax)) doc.text('* Excluded from federal taxable wages.', R0, y + 28);
+  y = Math.max(yy, y);
   // ── Footer ──
-  doc.setDrawColor(212, 212, 212); doc.setLineWidth(0.5); doc.line(M, H - 50, R, H - 50);
-  font('normal', 7, [102, 102, 102]);
-  doc.text('Keep this statement for your records. Questions about your pay: ASO Human Resources.', M, H - 38);
-  doc.text(`Statement ${D.staffId}-${String(rec.periodStart).replace(/-/g, '')}`, R, H - 38, { align: 'right' });
+  doc.setDrawColor(200, 200, 200); doc.setLineWidth(0.5); doc.line(M, H - 34, R, H - 34);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(90, 90, 90);
+  doc.text('Keep this statement for your records. Questions about your pay: ASO Human Resources.', M, H - 22);
+  doc.text(`Statement ${D.staffId}-${String(rec.periodStart).replace(/-/g, '')}`, R, H - 22, { align: 'right' });
   doc.save(`Earnings_Statement_${D.name.replace(/[^a-z0-9]+/gi, '_')}_${rec.periodStart}.pdf`);
 }
 
@@ -10061,7 +10173,14 @@ function openEditStaffModal(id) {
   document.getElementById('staff-edit-w4step4b').value = s.w4Step4b || '';
   document.getElementById('staff-edit-w4step4c').value = s.w4Step4c || '';
   document.getElementById('staff-edit-pretaxhealth').value = s.preTaxHealth || '';
+  { const ad = (s.address && typeof s.address === 'object') ? s.address : {};
+    document.getElementById('staff-edit-addr-street').value = ad.street || '';
+    document.getElementById('staff-edit-addr-city').value = ad.city || '';
+    document.getElementById('staff-edit-addr-state').value = ad.state || '';
+    document.getElementById('staff-edit-addr-zip').value = ad.zip || ''; }
   document.getElementById('staff-edit-retirepct').value = s.retirePct || '';
+  document.getElementById('staff-edit-stateov').value = Number(s.stateTaxOverride) > 0 ? s.stateTaxOverride : '';
+  document.getElementById('staff-edit-localov').value = Number(s.localTaxOverride) > 0 ? s.localTaxOverride : '';
   document.getElementById('staff-edit-localtax').value = (s.localTaxPct || s.localTaxPct === 0) && s.localTaxPct !== '' ? s.localTaxPct : '';
   document.getElementById('staff-edit-paytype').value = s.payType || 'hourly';
   document.getElementById('staff-edit-salary').value = s.salaryAmount || '';
@@ -10162,6 +10281,20 @@ function saveEditStaff() {
   if (ptH < 0 || ptH > 100000 || rtP < 0 || rtP > 100 || (lcRaw !== '' && (!(parseFloat(lcRaw) >= 0) || parseFloat(lcRaw) > 10))) {
     showToast('Benefit amounts are out of range: pre-tax insurance $0 to $100,000, retirement 0 to 100%, local tax 0 to 10%.', 'danger'); return;
   }
+  // v158 — flat state / local tax overrides (ADP "Tax Override ... Flat")
+  const stOv = parseFloat(document.getElementById('staff-edit-stateov').value) || 0;
+  const lcOv = parseFloat(document.getElementById('staff-edit-localov').value) || 0;
+  if (stOv < 0 || stOv > 100000 || lcOv < 0 || lcOv > 100000) { showToast('Tax overrides must be dollar amounts from $0 to $100,000 per pay period.', 'danger'); return; }
+  if (stOv > 0) s.stateTaxOverride = Math.round(stOv * 100) / 100; else delete s.stateTaxOverride;
+  if (lcOv > 0) s.localTaxOverride = Math.round(lcOv * 100) / 100; else delete s.localTaxOverride;
+  // v158 — mailing address
+  const adStreet = document.getElementById('staff-edit-addr-street').value.trim();
+  const adCity = document.getElementById('staff-edit-addr-city').value.trim();
+  const adState = document.getElementById('staff-edit-addr-state').value.trim().toUpperCase();
+  const adZip = document.getElementById('staff-edit-addr-zip').value.trim();
+  if (adState && !/^[A-Z]{2}$/.test(adState)) { showToast('The address state must be a 2-letter code, for example PA.', 'danger'); return; }
+  if (adZip && !/^\d{5}(-\d{4})?$/.test(adZip)) { showToast('The ZIP code must be 5 digits, or 5 digits, a dash and 4 digits (for example 19382-8124).', 'danger'); return; }
+  if (adStreet || adCity || adState || adZip) s.address = { street: adStreet, city: adCity, state: adState, zip: adZip }; else delete s.address;
   if (ptH) s.preTaxHealth = ptH; else delete s.preTaxHealth;
   if (rtP) s.retirePct = rtP; else delete s.retirePct;
   if (lcRaw !== '') s.localTaxPct = parseFloat(lcRaw); else delete s.localTaxPct;
@@ -16482,6 +16615,14 @@ function rbFilterStaffByHouse() {
 // ──────────────────────────────────────────────────────────
 const HELP_RULES = [
   // v155 — staff benefits and local tax
+  { test: /tax overrides must be dollar amounts|tax override must be a dollar amount/i,
+    title: 'Check the tax override boxes',
+    why: 'A state or local tax override is a flat dollar amount taken each pay period, like ADP "Tax Override ... Flat".',
+    fixes: ['Type the amount in dollars, for example 200.83.', 'Leave the box empty to work the tax out at the rate.', 'Nothing was saved. Fix the box and click Save Changes again.'] },
+  { test: /address state must be a 2-letter code|ZIP code must be 5 digits|mailing address is not in the right form/i,
+    title: 'Check the mailing address',
+    why: 'The address on a pay stub has to be a real US address: a 2-letter state code and a 5-digit ZIP code (or ZIP+4).',
+    fixes: ['Type the state as two letters, for example PA.', 'Type the ZIP as 19382 or 19382-8124.', 'Nothing was saved. Fix the box and click Save Changes again.'] },
   { test: /benefit amounts are out of range|pre-tax insurance and retirement must be|local tax rate must be|W-4 Step 2 setting must be/i,
     title: 'Check the benefits and local tax boxes',
     why: 'On the staff profile, pre-tax insurance is dollars per pay period (0 to 100,000), retirement is a percent of gross (0 to 100) and the local income tax rate is a percent (0 to 10).',
